@@ -1,0 +1,278 @@
+"""The coach: Claude answering from the warehouse through tool calls.
+
+The model never sees the data up front. It is given two tools and a
+description of the warehouse, and has to query for every number it uses:
+
+    get_status   the current snapshot, for "should I train today" questions
+    run_sql      one read-only SELECT, for everything else
+
+Requires the ANTHROPIC_API_KEY environment variable.
+"""
+
+import json
+import re
+from dataclasses import dataclass, field
+
+import anthropic
+import duckdb
+from anthropic import beta_tool
+
+from tip.config import DATA_DIR, DB_PATH, PACKAGE_DIR
+
+MODEL = "claude-opus-5-5"
+MAX_TOKENS = 16000
+MAX_TOOL_ROUNDS = 12
+MAX_ROWS = 200
+
+# US dollars per million tokens for MODEL, used only for the cost readout.
+PRICE_INPUT, PRICE_OUTPUT = 4.00, 20.00
+PRICE_CACHE_READ, PRICE_CACHE_WRITE = 0.20, 5.00
+
+PROMPT_PATH = PACKAGE_DIR / "coach_prompt.md"
+# Optional, git-ignored: personal context that should not be in a public repo
+# (travel dates, illness history, anything else the coach should know).
+NOTES_PATH = DATA_DIR / "coach_notes.md"
+
+
+def system_prompt() -> str:
+    prompt = PROMPT_PATH.read_text(encoding="utf-8")
+    if NOTES_PATH.exists():
+        prompt += "\n## Notes about this athlete\n\n" + NOTES_PATH.read_text(encoding="utf-8")
+    return prompt
+
+
+# ---------- warehouse access ----------
+
+
+def _connect() -> duckdb.DuckDBPyConnection:
+    """A connection that can read the warehouse and nothing else.
+
+    read_only stops writes. Disabling external access stops SQL from reading
+    local files or the network (read_csv, read_text, ATTACH, httpfs), and
+    locking the configuration stops a query from switching that back on.
+    """
+    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con.execute("set enable_external_access = false")
+    con.execute("set lock_configuration = true")
+    return con
+
+
+def _rows(con, sql: str, limit: int = MAX_ROWS) -> dict:
+    cur = con.execute(sql)
+    columns = [d[0] for d in cur.description]
+    rows = cur.fetchmany(limit + 1)
+    return {
+        "columns": columns,
+        "rows": [list(r) for r in rows[:limit]],
+        "truncated": len(rows) > limit,
+    }
+
+
+def _records(con, sql: str) -> list[dict]:
+    result = _rows(con, sql)
+    return [dict(zip(result["columns"], row)) for row in result["rows"]]
+
+
+def _dump(value) -> str:
+    return json.dumps(value, default=str)
+
+
+_COMMENT = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
+
+
+def check_query(query: str) -> str | None:
+    """Return a reason to refuse the query, or None if it may run."""
+    bare = _COMMENT.sub(" ", query).strip().rstrip(";").strip()
+    if not bare:
+        return "The query is empty."
+    if ";" in bare:
+        return "Send one statement at a time."
+    if not re.match(r"(?i)^(select|with)\b", bare):
+        return "Only SELECT queries are allowed."
+    return None
+
+
+# ---------- tools ----------
+
+
+@beta_tool
+def get_status() -> str:
+    """Get the athlete's current snapshot in one call.
+
+    Returns, as JSON: `as_of` (the latest date with data, which is "today");
+    readiness for the last 7 days (signal, reasons, resting HR against its
+    baseline, HRV, sleep, whether the day is complete); fitness, fatigue and
+    form now for every scope; planned against actual hours for the current
+    and previous two plan weeks; the intensity split for the last 4 weeks;
+    workouts from the last 7 days; and the race-day projection.
+
+    Call this first for any question about today, this week, readiness, or
+    whether and how to train.
+    """
+    with _connect() as con:
+        as_of = con.execute("select max(date) from calendar").fetchone()[0]
+        status = {
+            "as_of": as_of,
+            "readiness_last_7_days": _records(
+                con,
+                "select date, signal, reasons, resting_hr, rhr_baseline, rhr_delta, "
+                "hrv_last_night, hrv_baseline_low, hrv_baseline_high, hrv_status, "
+                "sleep_hours, is_complete "
+                "from readiness_daily order by date desc limit 7",
+            ),
+            "fitness_now": _records(
+                con,
+                "select scope, ctl, atl, tsb from fitness_daily "
+                "where date = (select max(date) from fitness_daily)",
+            ),
+            "plan_vs_actual_recent_weeks": _records(
+                con,
+                "select week, week_start, phase, week_type, discipline, planned_hours, "
+                "actual_hours, pct_of_plan, in_progress from plan_vs_actual "
+                "where week >= (select max(week) - 2 from plan_vs_actual) "
+                "order by week desc, discipline",
+            ),
+            "intensity_split_last_4_weeks": _records(
+                con, "select * from weekly_intensity order by week_start desc limit 4"
+            ),
+            "workouts_last_7_days": _records(
+                con,
+                "select date, discipline, activity_name, duration_min, distance_km, "
+                "avg_hr, load from activity_load "
+                "where date > (select max(date) from calendar) - 7 "
+                "order by started_at_local desc",
+            ),
+            "race_day_projection": _records(
+                con, "select * from race_day_projection order by scope"
+            ),
+        }
+    return _dump(status)
+
+
+@beta_tool
+def run_sql(query: str) -> str:
+    """Run one read-only SQL SELECT against the athlete's DuckDB warehouse.
+
+    Use this for anything get_status does not cover: history, trends, a
+    particular week or workout, comparisons. The tables and their columns are
+    listed in your instructions. DuckDB SQL dialect. Returns JSON with
+    `columns`, `rows` and `truncated`; at most 200 rows come back, so
+    aggregate or filter in the query instead of pulling raw rows.
+
+    Args:
+        query: A single SELECT (or WITH ... SELECT) statement.
+    """
+    refusal = check_query(query)
+    if refusal:
+        return f"Query refused: {refusal}"
+    try:
+        with _connect() as con:
+            return _dump(_rows(con, query))
+    except duckdb.Error as exc:
+        return f"SQL error: {exc}"
+
+
+TOOLS = [get_status, run_sql]
+
+
+# ---------- conversation ----------
+
+
+@dataclass
+class Reply:
+    text: str
+    tool_calls: list[dict] = field(default_factory=list)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    stop_reason: str | None = None
+
+    @property
+    def cost_usd(self) -> float:
+        return (
+            self.input_tokens * PRICE_INPUT
+            + self.output_tokens * PRICE_OUTPUT
+            + self.cache_read_tokens * PRICE_CACHE_READ
+            + self.cache_write_tokens * PRICE_CACHE_WRITE
+        ) / 1_000_000
+
+
+class Coach:
+    """One conversation. Keeps the full history so follow-ups have context."""
+
+    def __init__(self, client: anthropic.Anthropic | None = None):
+        self.client = client or anthropic.Anthropic()
+        self.system = system_prompt()
+        self.messages: list[dict] = []
+
+    def ask(self, question: str) -> Reply:
+        self.messages.append({"role": "user", "content": question})
+        runner = self.client.beta.messages.tool_runner(
+            model=MODEL,
+            max_tokens=MAX_TOKENS,
+            system=self.system,
+            tools=TOOLS,
+            messages=list(self.messages),  # the runner appends to its own copy
+            max_iterations=MAX_TOOL_ROUNDS,
+            output_config={"effort": "medium"},
+            # Cache the growing prefix: each tool round resends the history.
+            cache_control={"type": "ephemeral"},
+            # If a safety classifier declines a request, let the API retry it
+            # on a fallback model instead of returning nothing.
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+        )
+
+        reply = Reply(text="")
+        history: list[dict] = []
+        last = None
+        for message in runner:
+            last = message
+            # Append the turn exactly as returned (thinking and tool-use blocks
+            # included); the history is append-only.
+            history.append({"role": "assistant", "content": message.content})
+            for block in message.content:
+                if block.type == "tool_use":
+                    reply.tool_calls.append({"name": block.name, "input": block.input})
+            usage = message.usage
+            reply.input_tokens += usage.input_tokens or 0
+            reply.output_tokens += usage.output_tokens or 0
+            reply.cache_read_tokens += usage.cache_read_input_tokens or 0
+            reply.cache_write_tokens += usage.cache_creation_input_tokens or 0
+            tool_results = runner.generate_tool_call_response()
+            if tool_results is not None:
+                history.append(tool_results)
+
+        self.messages.extend(history)
+        if last is None:
+            reply.text = "The coach returned nothing. Try again."
+            return reply
+
+        reply.stop_reason = last.stop_reason
+        reply.text = "\n".join(b.text for b in last.content if b.type == "text").strip()
+        if last.stop_reason == "refusal":
+            reply.text = reply.text or "The model declined to answer that."
+        elif last.stop_reason == "max_tokens":
+            reply.text += "\n\n(The answer was cut off at the length limit.)"
+        elif last.stop_reason == "tool_use":
+            reply.text = reply.text or (
+                "The coach ran out of tool rounds before finishing. Ask a narrower question."
+            )
+        return reply
+
+
+def explain_api_error(exc: Exception) -> str:
+    if isinstance(exc, anthropic.AuthenticationError):
+        return "The API key was rejected. Check ANTHROPIC_API_KEY."
+    if isinstance(exc, anthropic.PermissionDeniedError):
+        return "The API key does not have permission for this request."
+    if isinstance(exc, anthropic.RateLimitError):
+        return "Rate limited by the API. Wait a minute and try again."
+    if isinstance(exc, anthropic.BadRequestError):
+        return f"The API rejected the request: {exc.message}"
+    if isinstance(exc, anthropic.APIStatusError):
+        return f"The API returned an error ({exc.status_code}). Try again shortly."
+    if isinstance(exc, anthropic.APIConnectionError):
+        return "Could not reach the API. Check the internet connection."
+    return f"Unexpected error: {exc}"

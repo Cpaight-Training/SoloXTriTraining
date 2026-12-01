@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "duckdb>=1.0",
     "garminconnect==0.3.2",
+    "anthropic>=2.15",
 ]
 
 [project.optional-dependencies]
@@ -19,4 +20,4 @@ dev = ["pytest>=8"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-tip = ["sql/*.sql", "seeds/*.csv"]
+tip = ["sql/*.sql", "seeds/*.csv", "*.md"]

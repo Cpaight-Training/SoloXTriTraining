@@ -102,3 +102,50 @@ def test_empty_raw_dir_builds_empty_warehouse(warehouse):
     load.run()
     assert query(db_path, "select count(*) from activities") == [(0,)]
     assert query(db_path, "select count(*) from daily_wellness") == [(0,)]
+
+
+# ---------- coach tools (no API calls) ----------
+
+
+def test_coach_query_guard():
+    from tip.coach import check_query
+
+    assert check_query("select 1") is None
+    assert check_query("  WITH x AS (select 1) select * from x;") is None
+    assert check_query("-- a comment\nselect 1") is None
+    assert check_query("") is not None
+    assert check_query("drop table activities") is not None
+    assert check_query("select 1; drop table activities") is not None
+    assert check_query("/* select */ delete from activities") is not None
+
+
+def test_coach_tools_read_the_warehouse_and_nothing_else(warehouse, monkeypatch, tmp_path):
+    from tip import coach
+
+    raw_dir, db_path = warehouse
+    land(raw_dir, "activities", "1", activity(1, "running"))
+    land(raw_dir, "stats", "2026-01-01", {"restingHeartRate": 42})
+    load.run()
+    monkeypatch.setattr(coach, "DB_PATH", db_path)
+
+    status = json.loads(coach.get_status.call({}))
+    assert status["as_of"] == "2026-01-01"
+    assert status["workouts_last_7_days"][0]["discipline"] == "run"
+    assert status["readiness_last_7_days"][0]["resting_hr"] == 42
+
+    result = json.loads(coach.run_sql.call({"query": "select count(*) as n from activities"}))
+    assert result == {"columns": ["n"], "rows": [[1]], "truncated": False}
+
+    # Writes are refused before they reach the database.
+    assert coach.run_sql.call({"query": "delete from activities"}).startswith("Query refused")
+
+    # A SELECT cannot be used to read files from disk.
+    secret = tmp_path / "secret.txt"
+    secret.write_text("do not read me", encoding="utf-8")
+    leaked = coach.run_sql.call({"query": f"select * from read_text('{secret.as_posix()}')"})
+    assert leaked.startswith("SQL error")
+    assert "do not read me" not in leaked
+
+    # Large results are capped.
+    big = json.loads(coach.run_sql.call({"query": "select * from range(1000)"}))
+    assert len(big["rows"]) == 200 and big["truncated"] is True

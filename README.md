@@ -14,7 +14,7 @@ DuckDB, and answers the daily question: *should I train today, and how hard?*
 | 1 | Ingestion: raw Garmin JSON landed on disk | Working |
 | 2 | Data model: staging views and core tables in DuckDB | Working (activities, daily wellness) |
 | 3 | Analytics: training load, fitness/fatigue/form, intensity split, readiness, plan vs actual, race-day projection | Working |
-| 4 | LLM coach with tool calls into the warehouse, plus evals | Planned |
+| 4 | LLM coach with tool calls into the warehouse | Working; eval set next |
 | 5 | Scheduled daily sync and a small frontend | Planned |
 
 ## How it works
@@ -25,7 +25,9 @@ flowchart LR
     R -->|load.py| W[(DuckDB warehouse)]
     S[seeds/sport_map.csv] --> W
     W --> C[checks.py<br/>data-quality gates]
-    W --> A[analytics + coach<br/>phases 3-4]
+    W --> A[analytics views]
+    A --> T[coach tools<br/>get_status, run_sql]
+    T <--> L[Claude]
 ```
 
 - **Extract** lands every API response untouched, one file per natural key
@@ -66,6 +68,17 @@ flowchart LR
   threshold work, and it smooths day-to-day fatigue.
 - **The warehouse is rebuilt beside the live file and swapped in.** A failed
   build leaves the previous warehouse intact.
+- **The coach queries; it is not handed the data.** The model gets two tools
+  and a description of the warehouse, and must look up every number it
+  states. `get_status` answers the daily question in one call; `run_sql`
+  covers everything else.
+- **The SQL tool is locked down.** Read-only connection, SELECT only, one
+  statement, 200 rows at most, and DuckDB's external access switched off so
+  a query cannot read files or the network. A test proves a planted file
+  cannot be read.
+- **Personal context stays out of the repo.** Coaching rules are in the
+  committed prompt; anything specific to the athlete (travel, illness
+  history) is read from a git-ignored notes file.
 - **DuckDB over Postgres.** One file, no server, reads JSON directly. A
   single-athlete warehouse does not need a database to administer.
 - **Plain SQL over dbt.** Three SQL files do not justify a framework yet.
@@ -78,6 +91,7 @@ python -m venv .venv
 .venv\Scripts\python -m tip sync            # last 14 days
 .venv\Scripts\python -m tip sync --days 365 # backfill
 .venv\Scripts\python -m tip status          # today's answer
+.venv\Scripts\python -m tip coach           # chat with the coach (needs ANTHROPIC_API_KEY)
 .venv\Scripts\python -m pytest
 ```
 
