@@ -1,0 +1,37 @@
+week,week_start,phase,week_type,volume_factor,note
+1,2026-08-10,Foundation,build,1.0,Start
+2,2026-08-17,Foundation,build,1.0,
+3,2026-08-24,Foundation,build,1.0,
+4,2026-08-31,Foundation,deload,0.6,Labor Day travel
+5,2026-09-07,Foundation,build,1.0,
+6,2026-09-14,Foundation,build,1.0,
+7,2026-09-21,Foundation,build,1.0,
+8,2026-09-28,Foundation,deload,0.6,
+9,2026-10-05,Foundation,build,1.0,
+10,2026-10-12,Foundation,build,1.0,Last open water and outdoor riding
+11,2026-10-19,Base I,build,1.0,Move indoors
+12,2026-10-26,Base I,build,1.0,Deload pushed a week
+13,2026-11-02,Base I,deload,0.6,Travel
+14,2026-11-09,Base I,build,1.0,
+15,2026-11-16,Base I,build,1.0,
+16,2026-11-23,Base I,deload,0.6,Thanksgiving
+17,2026-11-30,Base I,build,1.0,
+18,2026-12-07,Base I,build,1.0,
+19,2026-12-14,Base II,build,1.0,Lifting drops to 3 days
+20,2026-12-21,Base II,deload,0.6,Christmas
+21,2026-12-28,Base II,build,1.0,
+22,2027-01-04,Base II,build,1.0,
+23,2027-01-11,Base II,build,1.0,
+24,2027-01-18,Base II,deload,0.6,
+25,2027-01-25,Base II,build,1.0,
+26,2027-02-01,Base II,build,1.0,Hit 195 lb
+27,2027-02-08,Build,build,1.0,Basketball stops
+28,2027-02-15,Build,deload,0.6,
+29,2027-02-22,Build,build,1.0,
+30,2027-03-01,Build,build,1.0,
+31,2027-03-08,Build,build,1.0,Lower lift dropped
+32,2027-03-15,Build,deload,0.6,
+33,2027-03-22,Build,peak,1.0,Biggest volume of the plan
+34,2027-03-29,Taper,taper,0.6,
+35,2027-04-05,Taper,taper,0.4,Race week: race Saturday Apr 10
+36,2027-04-12,Recovery,recovery,0.2,Post-race recovery

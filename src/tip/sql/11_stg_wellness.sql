@@ -1,0 +1,48 @@
+-- One view per wellness endpoint, each one row per calendar day.
+-- Garmin dates sleep and overnight HRV to the morning you wake up.
+
+create or replace view stg_stats as
+select
+    cast(key as date)                                             as date,
+    try_cast(payload ->> '$.restingHeartRate' as integer)         as resting_hr,
+    try_cast(payload ->> '$.bodyBatteryHighestValue' as integer)  as body_battery_high,
+    try_cast(payload ->> '$.bodyBatteryLowestValue' as integer)   as body_battery_low,
+    try_cast(payload ->> '$.averageStressLevel' as integer)       as avg_stress,
+    try_cast(payload ->> '$.totalSteps' as integer)               as steps,
+    complete,
+    fetched_at
+from raw_stats;
+
+create or replace view stg_sleep as
+select
+    cast(key as date)                                                          as date,
+    try_cast(payload ->> '$.dailySleepDTO.sleepTimeSeconds' as double) / 3600  as sleep_hours,
+    try_cast(payload ->> '$.dailySleepDTO.deepSleepSeconds' as double) / 3600  as deep_sleep_hours,
+    try_cast(payload ->> '$.dailySleepDTO.remSleepSeconds' as double) / 3600   as rem_sleep_hours,
+    try_cast(payload ->> '$.dailySleepDTO.sleepScores.overall.value' as integer)
+                                                                               as sleep_score,
+    complete,
+    fetched_at
+from raw_sleep;
+
+create or replace view stg_hrv as
+select
+    cast(key as date)                                              as date,
+    try_cast(payload ->> '$.hrvSummary.lastNightAvg' as integer)   as hrv_last_night,
+    try_cast(payload ->> '$.hrvSummary.weeklyAvg' as integer)      as hrv_weekly_avg,
+    payload ->> '$.hrvSummary.status'                              as hrv_status,
+    try_cast(payload ->> '$.hrvSummary.baseline.balancedLow' as integer)
+                                                                   as hrv_baseline_low,
+    try_cast(payload ->> '$.hrvSummary.baseline.balancedUpper' as integer)
+                                                                   as hrv_baseline_high,
+    complete,
+    fetched_at
+from raw_hrv;
+
+create or replace view stg_weight as
+select
+    cast(key as date)                                                         as date,
+    try_cast(payload ->> '$.allWeightMetrics[0].weight' as double) / 1000     as weight_kg,
+    complete,
+    fetched_at
+from raw_weight;

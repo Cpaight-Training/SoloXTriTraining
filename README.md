@@ -1,0 +1,87 @@
+# Training Intelligence Platform
+
+A data pipeline and decision tool for one athlete training for the
+**Greek Hero XTRI Solo Point Five** (Corfu, April 10, 2027): 92.6 km of bike
+with 1,752 m of climbing, an open-water swim and a mountain trail run.
+
+It pulls training and recovery data out of Garmin Connect, models it in
+DuckDB, and answers the daily question: *should I train today, and how hard?*
+
+## Status
+
+| Phase | What | State |
+| --- | --- | --- |
+| 1 | Ingestion: raw Garmin JSON landed on disk | Working |
+| 2 | Data model: staging views and core tables in DuckDB | Working (activities, daily wellness) |
+| 3 | Analytics: training load, fitness/fatigue/form, intensity split, readiness, plan vs actual, race-day projection | Working |
+| 4 | LLM coach with tool calls into the warehouse, plus evals | Planned |
+| 5 | Scheduled daily sync and a small frontend | Planned |
+
+## How it works
+
+```mermaid
+flowchart LR
+    G[Garmin Connect API] -->|extract.py| R[(data/raw/*.json<br/>one file per key)]
+    R -->|load.py| W[(DuckDB warehouse)]
+    S[seeds/sport_map.csv] --> W
+    W --> C[checks.py<br/>data-quality gates]
+    W --> A[analytics + coach<br/>phases 3-4]
+```
+
+- **Extract** lands every API response untouched, one file per natural key
+  (activity id, or endpoint + date). Re-runs overwrite, so there are no
+  duplicates and nothing to reconcile.
+- **Load** rebuilds the whole warehouse from the raw files each run. The
+  warehouse is disposable; a wrong transform is fixed in SQL, not by
+  re-downloading.
+- **Checks** fail the run when a key is duplicated, a calendar day is
+  missing, or Garmin introduces an activity type the model does not know.
+
+## Decisions and tradeoffs
+
+- **Raw JSON before tables.** The first version of this project flattened the
+  API straight to CSV and threw away activity ids, which made deduplication
+  and joining to .FIT files impossible. Landing raw payloads costs a few MB
+  and keeps every field available later.
+- **A day is complete only once fetched after it ended.** Resting HR for
+  today is still moving and last night's HRV can arrive late, so today is
+  always re-fetched and carries `is_complete = false` until a later run.
+- **Load from heart rate, not power.** Load = hours x IF^2 x 100, with the
+  intensity factor taken from heart-rate reserve against lactate-threshold
+  HR. Most rides are on gym bikes with no power meter, so HR is the only
+  signal present on every session. The cost: one threshold for all sports
+  understates bike and swim load, and lifting is understated because its
+  stress is not cardiovascular.
+- **Thresholds are reviewed, not auto-applied.** The model reads threshold HR
+  from a versioned seed file. Garmin's own estimate is snapshotted on every
+  sync and a check fails if the two drift more than 3 bpm apart.
+- **Readiness uses a median baseline.** Resting HR is compared with the
+  median of the previous 28 days, so one bad night cannot move the baseline.
+- **The plan is data.** The 36-week plan lives in two seed files (weeks and
+  session templates), so planned hours sit in the same warehouse as actual
+  hours and can be compared per week and discipline.
+- **The projection assumes recent intensity.** Planned hours become load at
+  the athlete's own load per hour over the last 12 weeks, spread evenly
+  across each week. That is conservative for the Build phase, which adds
+  threshold work, and it smooths day-to-day fatigue.
+- **The warehouse is rebuilt beside the live file and swapped in.** A failed
+  build leaves the previous warehouse intact.
+- **DuckDB over Postgres.** One file, no server, reads JSON directly. A
+  single-athlete warehouse does not need a database to administer.
+- **Plain SQL over dbt.** Three SQL files do not justify a framework yet.
+
+## Run it
+
+```
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m tip sync            # last 14 days
+.venv\Scripts\python -m tip sync --days 365 # backfill
+.venv\Scripts\python -m tip status          # today's answer
+.venv\Scripts\python -m pytest
+```
+
+Garmin authentication uses session tokens cached by a one-time interactive
+login; no password is stored in this repo or on disk.
+
+`data/` is git-ignored. No personal health data is committed.

@@ -1,0 +1,31 @@
+week_from,week_to,discipline,session,hours_start,hours_end
+1,18,swim,technique,0.6,0.6
+1,18,swim,short repeats,0.6,0.6
+1,18,swim,distance day,0.65,1.0
+1,18,bike,zone 2 Tuesday,1.1,1.1
+1,18,bike,zone 2 Thursday,1.0,1.0
+1,18,bike,long ride,1.5,3.0
+1,18,run,easy run,0.7,0.7
+1,18,run,long run,1.0,1.7
+1,18,strength,four lifts,3.4,3.4
+1,26,basketball,league game,1.15,1.15
+19,33,swim,technique and drills,0.75,0.75
+19,33,swim,continuous sets,0.75,1.0
+19,33,bike,climbing intervals,1.25,1.25
+19,33,bike,zone 2,1.25,1.25
+19,33,bike,long ride,3.0,4.0
+19,33,run,vert session,0.75,0.75
+19,33,run,brick run,0.33,0.5
+19,33,run,long run,1.9,2.3
+19,30,strength,three lifts,2.55,2.55
+31,31,strength,two upper lifts,1.7,1.7
+32,33,strength,three lifts,2.55,2.55
+34,36,swim,technique and drills,0.75,0.75
+34,36,swim,continuous sets,1.0,1.0
+34,36,bike,climbing intervals,1.25,1.25
+34,36,bike,zone 2,1.25,1.25
+34,36,bike,long ride,4.0,4.0
+34,36,run,vert session,0.75,0.75
+34,36,run,brick run,0.5,0.5
+34,36,run,long run,2.3,2.3
+34,36,strength,three lifts,2.55,2.55
