@@ -120,6 +120,26 @@ What the baseline found: the coach approved basketball on an amber
 basketball out on a red day. Building the eval also exposed four grader
 mistakes and one harness bug, all fixed before this baseline was taken.
 
+**Version 1** changed one line of the coach's instructions: basketball on
+green days only, and no arguing an amber signal away. Both versions were
+graded by the same judge.
+
+| | Baseline | Version 1 |
+| --- | --- | --- |
+| All 37 questions | 95% | 99% |
+| Decisions (10) | 80% | 95% |
+| Basketball-on-amber answers | 1 of 4 correct | 4 of 4 correct |
+| Median words per answer | 207 | 209 |
+| Cost per answer | $0.044 | $0.040 |
+
+The targeted behaviour is fixed: every basketball answer now says to skip
+the game on an amber day. The overall gain (+4 points, paired 95% CI -4 to
++12) is within noise, because 35 of the 37 questions already passed; the
+eval would need more cases near the edge of the coaching rules to measure
+smaller effects. Version 1's one failed answer quoted the athlete's own
+healthy HRV range (95 to 110) where the facts held Garmin's baseline band
+(82 to 125), a grading call that could go either way.
+
 ```
 .venv\Scripts\python -m tip eval --snapshot   # freeze today's warehouse
 .venv\Scripts\python -m tip eval              # run every case twice

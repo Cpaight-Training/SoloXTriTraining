@@ -154,7 +154,7 @@ def grade_with_judge(client, question: str, answer: str, checks: list[str], fact
         model=JUDGE_MODEL,
         max_tokens=4000,
         system=JUDGE_SYSTEM,
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": JUDGE_SCHEMA}},
+        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": JUDGE_SCHEMA}},
         messages=[{"role": "user", "content": prompt}],
     )
     if not response.model.startswith(JUDGE_MODEL):
