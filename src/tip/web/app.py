@@ -217,7 +217,9 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
             return RedirectResponse("/")
         try:
             token = await oauth.google.authorize_access_token(request)
-        except OAuthError:
+        except OAuthError as exc:
+            # Google's error code and description only; they hold no secrets.
+            log.warning("sign-in failed: %s (%s)", exc.error, exc.description)
             return HTMLResponse("Sign-in failed. <a href='/login'>Try again</a>.", status_code=400)
         info = token.get("userinfo") or {}
         email = (info.get("email") or "").lower()
