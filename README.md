@@ -15,7 +15,7 @@ DuckDB, and answers the daily question: *should I train today, and how hard?*
 | 2 | Data model: staging views and core tables in DuckDB | Working (activities, daily wellness) |
 | 3 | Analytics: training load, fitness/fatigue/form, intensity split, readiness, plan vs actual, race-day projection | Working |
 | 4 | LLM coach with tool calls into the warehouse, plus an eval set | Working: 100% on 37 questions (version 4) |
-| 5 | Scheduled sync and a small frontend | Hourly sync working; frontend planned |
+| 5 | Web app on Fly.io: API, phone page, Google sign-in, in-app sync | Built and tested locally; deploy steps in [`deploy/`](deploy/README.md) |
 
 ## How it works
 
@@ -85,6 +85,34 @@ flowchart LR
 - **DuckDB over Postgres.** One file, no server, reads JSON directly. A
   single-athlete warehouse does not need a database to administer.
 - **Plain SQL over dbt.** Three SQL files do not justify a framework yet.
+
+## The web app
+
+An API around the coach and a phone page that installs to the home screen
+(`src/tip/web/`). It opens on today's readiness, this plan week and fitness;
+the chat streams progress ("Checking today's readiness") while the coach
+looks things up.
+
+- **API first.** `GET /api/today`, `POST /api/chat` (server-sent events) and
+  `POST /api/reset`. The page is one plain HTML file with no framework, so
+  any other client (a watch, a chat bot) can use the same API.
+- **Fails closed.** Without Google sign-in fully configured the server
+  refuses to start, except in local development, which listens only on
+  127.0.0.1. Only one verified Google account is allowed in.
+- **Guards on cost and abuse.** A daily question cap (failed questions are
+  refunded), a question length limit, same-origin checks on every POST, a
+  strict Content-Security-Policy, and secure, HTTP-only session cookies.
+- **Safe rendering.** The coach's Markdown is turned into DOM nodes with
+  `textContent`, never `innerHTML`, so model output cannot inject markup.
+- **Runs on the athlete's clock.** The container's time zone is set to the
+  athlete's, so "today" ends at their midnight, not UTC's.
+- **Deployable anywhere.** A Docker image with the data on a mounted volume
+  and secrets from the environment. It runs on Fly.io now; see
+  [`deploy/README.md`](deploy/README.md).
+
+```
+.venv\Scripts\python -m tip serve    # http://127.0.0.1:8080, no sign-in, this computer only
+```
 
 ## Evaluating the coach
 

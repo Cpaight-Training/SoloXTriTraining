@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Greek Hero Coach</title>
+<meta name="theme-color" content="#0e4d64">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Coach">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Coach</h1>
+    <p class="sub" id="race-countdown">&nbsp;</p>
+  </div>
+  <button class="ghost" id="new-chat" type="button" title="Start a new conversation">New chat</button>
+</header>
+
+<main id="scroll">
+  <section class="card today" id="today" aria-live="polite">
+    <p class="muted">Loading today&hellip;</p>
+  </section>
+
+  <section class="thread" id="thread" aria-live="polite"></section>
+
+  <div class="chips" id="chips">
+    <button type="button" class="chip">Should I train today?</button>
+    <button type="button" class="chip">How long should I bike today?</button>
+    <button type="button" class="chip">Am I behind on the bike?</button>
+    <button type="button" class="chip">Will my taper leave me fresh?</button>
+  </div>
+</main>
+
+<form class="composer" id="composer" autocomplete="off">
+  <textarea id="input" rows="1" maxlength="2000" placeholder="Ask your coach" aria-label="Ask your coach"></textarea>
+  <button type="submit" id="send" aria-label="Send">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 11.5 20 4l-7.5 17-2.2-7.3L3 11.5Z" fill="currentColor"/></svg>
+  </button>
+</form>
+</body>
+</html>

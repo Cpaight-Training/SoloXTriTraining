@@ -11,13 +11,18 @@ dependencies = [
     "duckdb>=1.0",
     "garminconnect==0.3.2",
     "anthropic>=2.15",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "authlib>=1.3",
+    "itsdangerous>=2.2",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pillow>=10"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-tip = ["sql/*.sql", "seeds/*.csv", "*.md"]
+tip = ["sql/*.sql", "seeds/*.csv", "*.md", "web/static/*"]

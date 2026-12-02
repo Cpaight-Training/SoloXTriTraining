@@ -12,6 +12,7 @@ Requires the ANTHROPIC_API_KEY environment variable.
 import json
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import anthropic
@@ -203,7 +204,9 @@ class Coach:
         self.system = system_prompt()
         self.messages: list[dict] = []
 
-    def ask(self, question: str) -> Reply:
+    def ask(self, question: str, on_step: Callable[[str, dict], None] | None = None) -> Reply:
+        """Answer one question. on_step(tool_name, tool_input) is called as
+        each lookup starts, so a caller can show progress."""
         self.messages.append({"role": "user", "content": question})
         runner = self.client.beta.messages.tool_runner(
             model=MODEL,
@@ -233,6 +236,8 @@ class Coach:
             for block in message.content:
                 if block.type == "tool_use":
                     reply.tool_calls.append({"name": block.name, "input": block.input})
+                    if on_step is not None:
+                        on_step(block.name, block.input)
             usage = message.usage
             reply.input_tokens += usage.input_tokens or 0
             reply.output_tokens += usage.output_tokens or 0
@@ -270,8 +275,13 @@ def explain_api_error(exc: Exception) -> str:
         return "The API key does not have permission for this request."
     if isinstance(exc, anthropic.RateLimitError):
         return "Rate limited by the API. Wait a minute and try again."
+    if "credit balance" in str(exc):
+        return (
+            "Your Anthropic API credit has run out. Add credit in the Claude Console "
+            "(Billing), then ask again."
+        )
     if isinstance(exc, anthropic.BadRequestError):
-        return f"The API rejected the request: {exc.message}"
+        return "The API rejected the request. Try rephrasing, or start a new chat."
     if isinstance(exc, anthropic.APIStatusError):
         return f"The API returned an error ({exc.status_code}). Try again shortly."
     if isinstance(exc, anthropic.APIConnectionError):

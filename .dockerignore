@@ -1,0 +1,12 @@
+.git
+.venv
+.claude
+.vscode
+.pytest_cache
+**/__pycache__
+*.egg-info
+data
+evals
+tests
+scripts
+build

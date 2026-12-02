@@ -8,6 +8,7 @@
     python -m tip ask "..."       one question to the coach
     python -m tip coach           chat with the coach
     python -m tip eval            score the coach on the eval cases
+    python -m tip serve           run the web app on this computer only
 """
 
 import argparse
@@ -65,6 +66,18 @@ def _coach(question: str | None, show_queries: bool) -> int:
     return 0
 
 
+def _serve(port: int) -> int:
+    """Local development: no sign-in, so it only listens on this computer."""
+    import os
+
+    import uvicorn
+
+    os.environ["TIP_DEV"] = "1"
+    os.environ.setdefault("PUBLIC_URL", f"http://127.0.0.1:{port}")
+    uvicorn.run("tip.web.app:create_app", factory=True, host="127.0.0.1", port=port)
+    return 0
+
+
 def _eval(args) -> int:
     from tip import eval_run, evaluate
 
@@ -110,6 +123,9 @@ def main() -> int:
     chat = sub.add_parser("coach", help="chat with the coach")
     chat.add_argument("--show-queries", action="store_true")
 
+    srv = sub.add_parser("serve", help="run the web app on this computer only")
+    srv.add_argument("--port", type=int, default=8080)
+
     ev = sub.add_parser("eval", help="score the coach on the eval cases")
     ev.add_argument("--variant", default="baseline")
     ev.add_argument("--reps", type=int, default=2)
@@ -127,6 +143,8 @@ def main() -> int:
     if args.command == "status":
         report.run()
         return 0
+    if args.command == "serve":
+        return _serve(args.port)
     if args.command == "eval":
         return _eval(args)
     if args.command == "ask":
