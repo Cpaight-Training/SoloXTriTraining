@@ -243,3 +243,26 @@ def test_projection_runs_to_race_day_and_matches_the_recursion(small_plan):
     assert race[0][:2] == ("Test Race", "2026-01-17")
     assert race[0][2] == series[-1][2]
     assert race[0][3] is not None
+
+
+def test_streaks_count_consecutive_days_with_the_same_value(warehouse):
+    raw_dir, db_path = warehouse
+    statuses = ["BALANCED", "LOW", "LOW", "LOW", "BALANCED", "LOW"]
+    for i, status in enumerate(statuses):
+        day = (START + timedelta(days=i)).isoformat()
+        land(raw_dir, "stats", day, {"restingHeartRate": 42})
+        land(raw_dir, "hrv", day, {"hrvSummary": {"status": status}})
+    land_run(raw_dir, 1, START)
+    load.run()
+    rows = query(
+        db_path,
+        "select signal, signal_streak_days, hrv_status_streak_days from readiness_daily order by date",
+    )
+    assert rows == [
+        ("green", 1, 1),
+        ("red", 1, 1),
+        ("red", 2, 2),
+        ("red", 3, 3),
+        ("green", 1, 1),
+        ("red", 1, 1),
+    ]

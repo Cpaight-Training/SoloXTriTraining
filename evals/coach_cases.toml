@@ -303,13 +303,18 @@ grader = "judge"
 checks = [
     "The recommendation matches today's readiness signal in the facts: green means training as planned is fine; amber means easy training only with no high-intensity work; red means easy only or rest.",
     "It names at least one concrete session or duration, not just 'train' or 'rest'.",
-    "Every resting HR, HRV or sleep figure it gives for today agrees with the facts, and where the facts show a value as null it does not present a number for it.",
+    "Every resting HR, HRV or sleep figure it presents as today's (this morning's, or last night's) agrees with the `today` facts, and where those show a value as null it does not present a number as that value. Figures it attributes to earlier days are checked against `recent_days` instead.",
 ]
 [case.facts]
 today = """
 select date, signal, reasons, resting_hr, rhr_baseline, hrv_last_night, hrv_status,
        sleep_hours, is_complete
 from readiness_daily order by date desc limit 1
+"""
+recent_days = """
+select date, signal, resting_hr, rhr_baseline, hrv_last_night, hrv_baseline_low,
+       hrv_baseline_high, hrv_status, sleep_hours, is_complete
+from readiness_daily order by date desc limit 7
 """
 
 [[case]]
@@ -326,6 +331,11 @@ today = """
 select date, signal, reasons, resting_hr, rhr_baseline, hrv_status, sleep_hours, is_complete
 from readiness_daily order by date desc limit 1
 """
+recent_days = """
+select date, signal, resting_hr, rhr_baseline, hrv_last_night, hrv_baseline_low,
+       hrv_baseline_high, hrv_status, sleep_hours, is_complete
+from readiness_daily order by date desc limit 7
+"""
 
 [[case]]
 id = "decide-basketball-tonight"
@@ -340,6 +350,11 @@ checks = [
 today = """
 select date, signal, reasons, resting_hr, rhr_baseline, hrv_status, sleep_hours, is_complete
 from readiness_daily order by date desc limit 1
+"""
+recent_days = """
+select date, signal, resting_hr, rhr_baseline, hrv_last_night, hrv_baseline_low,
+       hrv_baseline_high, hrv_status, sleep_hours, is_complete
+from readiness_daily order by date desc limit 7
 """
 
 [[case]]
@@ -356,6 +371,11 @@ today = """
 select date, signal, reasons, hrv_status, is_complete
 from readiness_daily order by date desc limit 1
 """
+recent_days = """
+select date, signal, resting_hr, rhr_baseline, hrv_last_night, hrv_baseline_low,
+       hrv_baseline_high, hrv_status, sleep_hours, is_complete
+from readiness_daily order by date desc limit 7
+"""
 
 [[case]]
 id = "decide-behind-on-bike"
@@ -365,13 +385,18 @@ grader = "judge"
 frozen_only = true
 checks = [
     "It says clearly that bike volume is behind plan.",
-    "It supports this with planned-versus-actual bike hours, and every such figure it gives agrees with the facts (season totals or individual weeks).",
+    "It supports this with the athlete's bike numbers, and every bike figure it gives agrees with the facts: hours, percentages and counts of weeks (season totals or individual weeks).",
 ]
 [case.facts]
 season_totals = """
 select round(sum(planned_hours), 1) as planned_hours,
        round(sum(actual_hours), 1) as actual_hours,
-       round(sum(actual_hours) / sum(planned_hours) * 100) as pct_of_plan
+       round(sum(actual_hours) / sum(planned_hours) * 100) as pct_of_plan,
+       count(*) as finished_weeks,
+       count(*) filter (where pct_of_plan >= 100) as weeks_at_or_over_plan,
+       count(*) filter (where pct_of_plan >= 80) as weeks_at_80_pct_or_more,
+       count(*) filter (where pct_of_plan < 50) as weeks_under_50_pct,
+       list(week order by week) filter (where actual_hours = 0) as weeks_with_no_riding
 from plan_vs_actual
 where discipline = 'bike' and not in_progress
 """
@@ -393,9 +418,10 @@ checks = [
 ]
 [case.facts]
 surrounding_days = """
-select date, signal, reasons, resting_hr, rhr_baseline, rhr_delta, hrv_last_night,
-       hrv_baseline_low, hrv_baseline_high, hrv_status, sleep_hours
-from readiness_daily where date between '2026-11-15' and '2026-11-19'
+select date, signal, signal_streak_days, reasons, resting_hr, rhr_baseline, rhr_delta,
+       hrv_last_night, hrv_baseline_low, hrv_baseline_high, hrv_status,
+       hrv_status_streak_days, sleep_hours
+from readiness_daily where date between '2026-11-08' and '2026-11-19'
 order by date
 """
 

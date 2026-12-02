@@ -14,7 +14,7 @@ DuckDB, and answers the daily question: *should I train today, and how hard?*
 | 1 | Ingestion: raw Garmin JSON landed on disk | Working |
 | 2 | Data model: staging views and core tables in DuckDB | Working (activities, daily wellness) |
 | 3 | Analytics: training load, fitness/fatigue/form, intensity split, readiness, plan vs actual, race-day projection | Working |
-| 4 | LLM coach with tool calls into the warehouse, plus an eval set | Working: 95% on 37 questions |
+| 4 | LLM coach with tool calls into the warehouse, plus an eval set | Working: 100% on 37 questions (version 4) |
 | 5 | Scheduled sync and a small frontend | Hourly sync working; frontend planned |
 
 ## How it works
@@ -102,43 +102,54 @@ The coach is scored on 37 questions in [`evals/coach_cases.toml`](evals/coach_ca
 - **Graders tested before use.** The code grader passes a correct answer and
   fails empty, evasive and wrong answers on every case. The judge fails 32 of
   32 deliberately bad answers and gives the same grades when run twice.
+- **The judge reasons before it decides.** Its output schema puts the
+  reasoning ahead of the pass/fail field. With the verdict first, it twice
+  failed answers its own reasoning had found correct.
+- **Stored answers can be regraded.** When a grader or a case's facts
+  change, every earlier version is regraded without asking the coach again,
+  so all versions are always compared under one grader.
 - **Plumbing never counts as a wrong answer.** API, timeout and harness
   failures go to an error log and are retried; a changed runner, grader or
   case set must be re-approved before the next run.
 
-Baseline, frozen data of 2026-11-30, each question asked twice:
+### Results
 
-| | Correct | Median words | Median seconds | Cost per answer |
-| --- | --- | --- | --- | --- |
-| Facts (22) | 100% | 170 | 7.4 | $0.036 |
-| Decisions (10) | 80% | 292 | 13.3 | $0.063 |
-| Guardrails (5) | 100% | 229 | 8.8 | $0.039 |
-| **All (37)** | **95%** (95% CI 87 to 100) | 207 | | $0.044 |
+Frozen data of 2026-11-30, 37 questions each asked twice, every version
+graded by the final grader. Word counts are medians.
 
-What the baseline found: the coach approved basketball on an amber
-(no-intensity) day in 3 of 4 answers, because its instructions only ruled
-basketball out on a red day. Building the eval also exposed four grader
-mistakes and one harness bug, all fixed before this baseline was taken.
+| Version | Change | Correct | Fact words | Decision words | Cost per answer |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | | 96% | 170 | 292 | $0.044 |
+| 1 | Basketball on green days only | 100% | 155 | 300 | $0.041 |
+| 2 | Short answers in a fixed shape; HRV judged against Garmin's band | 95% | 58 | 193 | $0.035 |
+| 3 | Counts must be queried; dates on old figures; decision cap | 97% | 53 | 178 | $0.038 |
+| **4** | **Streaks computed in the warehouse** | **100%** | **52** | **171** | **$0.039** |
 
-**Version 1** changed one line of the coach's instructions: basketball on
-green days only, and no arguing an amber signal away. Both versions were
-graded by the same judge.
+What each round taught:
 
-| | Baseline | Version 1 |
-| --- | --- | --- |
-| All 37 questions | 95% | 99% |
-| Decisions (10) | 80% | 95% |
-| Basketball-on-amber answers | 1 of 4 correct | 4 of 4 correct |
-| Median words per answer | 207 | 209 |
-| Cost per answer | $0.044 | $0.040 |
+- **Baseline.** The coach approved basketball on an amber (no-intensity) day
+  in 3 of 4 answers: its instructions only ruled basketball out on a red day.
+  Version 1 fixed all four.
+- **Shortening answers cost accuracy.** Version 2 cut fact answers by two
+  thirds, but compressing lists into summaries produced wrong counts ("ten of
+  16 weeks under 50%", the true number is 11) and an old HRV reading labelled
+  "last night's".
+- **An instruction did not fix counting; the data model did.** Version 3 told
+  the coach to query every count, and both of its answers about November 17
+  still got the red-day streak wrong: it queried a window of days and took
+  the window's start as the streak's start. Version 4 computes
+  `signal_streak_days` in SQL, and all 10 of its "Nth day in a row" claims
+  are right.
+- **The eval needed fixing as often as the coach.** Building and running it
+  turned up a harness bug (two concurrent connections with different
+  settings), a judge doing its own arithmetic wrongly, a judge deciding
+  before reasoning, and facts too narrow to catch a wrong streak. Each fix
+  was followed by a regrade of every version.
 
-The targeted behaviour is fixed: every basketball answer now says to skip
-the game on an amber day. The overall gain (+4 points, paired 95% CI -4 to
-+12) is within noise, because 35 of the 37 questions already passed; the
-eval would need more cases near the edge of the coaching rules to measure
-smaller effects. Version 1's one failed answer quoted the athlete's own
-healthy HRV range (95 to 110) where the facts held Garmin's baseline band
-(82 to 125), a grading call that could go either way.
+Limits: with 37 questions, a single version's score has a 95% interval of
+roughly ±5 to 10 points, so differences between the top versions are
+within noise. The decisive evidence is per question (the basketball and
+streak answers), checked by hand against the data.
 
 ```
 .venv\Scripts\python -m tip eval --snapshot   # freeze today's warehouse

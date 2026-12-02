@@ -9,6 +9,10 @@
 -- night cannot move it and an illness does not become the new normal quickly.
 -- A row with is_complete = false was fetched before the day ended and can
 -- still change.
+--
+-- signal_streak_days and hrv_status_streak_days count how many consecutive
+-- days, ending on that row, had the same value ("the 7th red day in a row").
+-- They are computed here so nobody has to count them from a window of rows.
 
 create or replace view readiness_daily as
 with base as (
@@ -32,7 +36,8 @@ scored as (
         f.tsb
     from base b
     left join fitness_daily f on f.date = b.date and f.scope = 'all'
-)
+),
+signals as (
 select
     date,
     case
@@ -63,4 +68,22 @@ select
     tsb,
     is_complete
 from scored
+),
+islands as (
+    -- gaps-and-islands: a run of equal values shares one island number
+    select
+        *,
+        row_number() over (order by date)
+          - row_number() over (partition by signal order by date) as signal_island,
+        row_number() over (order by date)
+          - row_number() over (partition by coalesce(hrv_status, '') order by date) as hrv_island
+    from signals
+)
+select
+    * exclude (signal_island, hrv_island),
+    row_number() over (partition by signal, signal_island order by date) as signal_streak_days,
+    case when hrv_status is not null then
+        row_number() over (partition by hrv_status, hrv_island order by date)
+    end as hrv_status_streak_days
+from islands
 order by date;

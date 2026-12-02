@@ -109,9 +109,9 @@ def get_status() -> str:
             "as_of": as_of,
             "readiness_last_7_days": _records(
                 con,
-                "select date, signal, reasons, resting_hr, rhr_baseline, rhr_delta, "
-                "hrv_last_night, hrv_baseline_low, hrv_baseline_high, hrv_status, "
-                "sleep_hours, is_complete "
+                "select date, signal, signal_streak_days, reasons, resting_hr, rhr_baseline, "
+                "rhr_delta, hrv_last_night, hrv_baseline_low, hrv_baseline_high, hrv_status, "
+                "hrv_status_streak_days, sleep_hours, is_complete "
                 "from readiness_daily order by date desc limit 7",
             ),
             "fitness_now": _records(
