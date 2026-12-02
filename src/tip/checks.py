@@ -1,8 +1,8 @@
 """Data-quality checks. Each query must return zero rows to pass."""
 
-import duckdb
 
 from tip.config import DB_PATH
+from tip.db import connect_read_only
 
 CHECKS = {
     "activities.activity_id is unique": """
@@ -52,7 +52,7 @@ CHECKS = {
 
 def run() -> bool:
     ok = True
-    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+    with connect_read_only(DB_PATH) as con:
         for name, sql in CHECKS.items():
             rows = con.execute(sql).fetchall()
             if rows:

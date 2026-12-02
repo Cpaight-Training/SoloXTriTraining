@@ -149,3 +149,34 @@ def test_coach_tools_read_the_warehouse_and_nothing_else(warehouse, monkeypatch,
     # Large results are capped.
     big = json.loads(coach.run_sql.call({"query": "select * from range(1000)"}))
     assert len(big["rows"]) == 200 and big["truncated"] is True
+
+
+def test_eval_and_coach_can_read_the_same_file_at_once(warehouse, monkeypatch):
+    """The eval computes answers while the coach queries the same frozen file."""
+    import threading
+
+    from tip import coach, evaluate
+
+    raw_dir, db_path = warehouse
+    land(raw_dir, "activities", "1", activity(1, "running"))
+    load.run()
+    monkeypatch.setattr(coach, "DB_PATH", db_path)
+    case = {"id": "t", "grader": "numbers", "sql": "select count(*) as n from activities",
+            "expect": [{"column": "n", "tol": 0}]}
+
+    failures = []
+
+    def worker():
+        try:
+            for _ in range(20):
+                assert evaluate.resolve(case, db_path)["expected"][0]["value"] == 1
+                assert "Connection" not in coach.run_sql.call({"query": "select 1 as x"})
+        except Exception as exc:  # collected and reported below
+            failures.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert failures == []

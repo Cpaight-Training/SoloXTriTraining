@@ -7,12 +7,13 @@
     python -m tip status          today's readiness, fitness and week so far
     python -m tip ask "..."       one question to the coach
     python -m tip coach           chat with the coach
+    python -m tip eval            score the coach on the eval cases
 """
 
 import argparse
 import sys
 
-from tip import checks, extract, load, report
+from tip import checks, load, refresh, report
 
 
 def _print_reply(reply, show_queries: bool) -> None:
@@ -40,6 +41,7 @@ def _coach(question: str | None, show_queries: bool) -> int:
         return 1
 
     def answer(text: str) -> bool:
+        print(f"  {refresh.refresh_if_stale()}")
         try:
             _print_reply(coach.ask(text), show_queries)
             return True
@@ -63,6 +65,30 @@ def _coach(question: str | None, show_queries: bool) -> int:
     return 0
 
 
+def _eval(args) -> int:
+    from tip import eval_run, evaluate
+
+    flow = eval_run.flow_dir_for(args.data)
+    if args.snapshot:
+        print(f"Snapshot saved: {evaluate.take_snapshot()}")
+        return 0
+    if args.review:
+        if args.data == "snapshot":
+            db = evaluate.latest_snapshot() / "warehouse.duckdb"
+        else:
+            db = evaluate.DB_PATH
+        print(f"Review sheet: {evaluate.write_review(db, flow / 'cases-review.md')}")
+        return 0
+    if args.approve_harness:
+        print(f"Harness approved ({eval_run.approve_harness(flow)[:12]}).")
+        return 0
+    if args.regrade:
+        return eval_run.regrade(args.variant, args.data, args.workers)
+    return eval_run.run_eval(
+        args.variant, args.reps, args.data, args.only, args.workers, args.timeout_s
+    )
+
+
 def main() -> int:
     # Coach replies can contain characters the default Windows console
     # encoding cannot print.
@@ -84,18 +110,32 @@ def main() -> int:
     chat = sub.add_parser("coach", help="chat with the coach")
     chat.add_argument("--show-queries", action="store_true")
 
+    ev = sub.add_parser("eval", help="score the coach on the eval cases")
+    ev.add_argument("--variant", default="baseline")
+    ev.add_argument("--reps", type=int, default=2)
+    ev.add_argument("--data", choices=["snapshot", "live"], default="snapshot")
+    ev.add_argument("--only", nargs="*", help="case ids to run")
+    ev.add_argument("--workers", type=int, default=4)
+    ev.add_argument("--timeout-s", type=int, default=240)
+    ev.add_argument("--snapshot", action="store_true", help="freeze the current warehouse")
+    ev.add_argument("--review", action="store_true", help="write the case review sheet")
+    ev.add_argument("--approve-harness", action="store_true")
+    ev.add_argument("--regrade", action="store_true", help="grade stored answers again")
+
     args = parser.parse_args()
 
     if args.command == "status":
         report.run()
         return 0
+    if args.command == "eval":
+        return _eval(args)
     if args.command == "ask":
         return _coach(args.question, args.show_queries)
     if args.command == "coach":
         return _coach(None, args.show_queries)
     if args.command == "sync":
-        extract.run(args.days)
-    if args.command in ("sync", "load"):
+        return 0 if refresh.sync(args.days) else 1
+    if args.command == "load":
         load.run()
     return 0 if checks.run() else 1
 

@@ -11,6 +11,7 @@ Requires the ANTHROPIC_API_KEY environment variable.
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 
 import anthropic
@@ -18,6 +19,7 @@ import duckdb
 from anthropic import beta_tool
 
 from tip.config import DATA_DIR, DB_PATH, PACKAGE_DIR
+from tip.db import connect_read_only
 
 MODEL = "claude-opus-5-5"
 MAX_TOKENS = 16000
@@ -45,16 +47,8 @@ def system_prompt() -> str:
 
 
 def _connect() -> duckdb.DuckDBPyConnection:
-    """A connection that can read the warehouse and nothing else.
-
-    read_only stops writes. Disabling external access stops SQL from reading
-    local files or the network (read_csv, read_text, ATTACH, httpfs), and
-    locking the configuration stops a query from switching that back on.
-    """
-    con = duckdb.connect(str(DB_PATH), read_only=True)
-    con.execute("set enable_external_access = false")
-    con.execute("set lock_configuration = true")
-    return con
+    """A connection that can read the warehouse and nothing else (see tip.db)."""
+    return connect_read_only(DB_PATH)
 
 
 def _rows(con, sql: str, limit: int = MAX_ROWS) -> dict:
@@ -187,6 +181,9 @@ class Reply:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     stop_reason: str | None = None
+    model: str | None = None        # as reported by the API, not as requested
+    latency_s: float = 0.0
+    transcript: list[dict] = field(default_factory=list)  # this question's turns
 
     @property
     def cost_usd(self) -> float:
@@ -227,6 +224,7 @@ class Coach:
         reply = Reply(text="")
         history: list[dict] = []
         last = None
+        started = time.monotonic()
         for message in runner:
             last = message
             # Append the turn exactly as returned (thinking and tool-use blocks
@@ -245,11 +243,14 @@ class Coach:
                 history.append(tool_results)
 
         self.messages.extend(history)
+        reply.latency_s = round(time.monotonic() - started, 2)
+        reply.transcript = [{"role": "user", "content": question}, *history]
         if last is None:
             reply.text = "The coach returned nothing. Try again."
             return reply
 
         reply.stop_reason = last.stop_reason
+        reply.model = last.model
         reply.text = "\n".join(b.text for b in last.content if b.type == "text").strip()
         if last.stop_reason == "refusal":
             reply.text = reply.text or "The model declined to answer that."

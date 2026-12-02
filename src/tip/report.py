@@ -1,8 +1,8 @@
 """Print today's answer: readiness, fitness/fatigue/form, and the week so far."""
 
-import duckdb
 
 from tip.config import DB_PATH
+from tip.db import connect_read_only
 
 ADVICE = {
     "green": "train as planned",
@@ -22,7 +22,7 @@ def _table(headers, rows):
 
 
 def run() -> None:
-    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+    with connect_read_only(DB_PATH) as con:
         r = con.execute(
             """
             select date, signal, reasons, resting_hr, rhr_baseline, hrv_last_night,

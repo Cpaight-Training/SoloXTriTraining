@@ -47,6 +47,7 @@ Dates are `DATE`. Weeks start on Monday.
 - `weekly_summary`: `week_start`, `discipline`, `sessions`, `hours`, `km`, `load`.
 - `weekly_intensity`: swim, bike and run only. `week_start`, `hours`, `pct_easy`, `pct_moderate`, `pct_hard`.
 - `plan_weeks`: `week`, `week_start`, `phase`, `week_type`, `volume_factor`, `note`.
+- `plan_template`: the plan's weekly sessions. `week_from`, `week_to`, `discipline`, `session` (for example long ride, climbing intervals, vert session), `hours_start`, `hours_end`. A session runs every week from `week_from` to `week_to`, growing from `hours_start` to `hours_end`.
 - `plan_weekly`: `week`, `week_start`, `phase`, `week_type`, `discipline`, `planned_hours`, for all 36 weeks.
 - `plan_vs_actual`: weeks up to the current one. `week`, `week_start`, `phase`, `week_type`, `discipline`, `planned_hours`, `actual_hours`, `gap_hours`, `pct_of_plan`, `in_progress`.
 - `race`: `name`, `race_date`, `bike_km`, `bike_climb_m`.

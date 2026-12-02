@@ -13,6 +13,7 @@ marts   daily_load, fitness_daily, weekly_*, readiness_daily: the answers
 """
 
 import os
+import time
 
 import duckdb
 
@@ -82,5 +83,19 @@ def run() -> None:
     except Exception:
         building.unlink(missing_ok=True)
         raise
-    os.replace(building, DB_PATH)
+    _swap_in(building)
     print(f"Warehouse rebuilt: {DB_PATH}")
+
+
+def _swap_in(building) -> None:
+    """Replace the live warehouse. On Windows this fails while a reader has the
+    file open (the coach mid-query), so wait briefly for it to finish."""
+    for attempt in range(10):
+        try:
+            os.replace(building, DB_PATH)
+            return
+        except PermissionError:
+            if attempt == 9:
+                building.unlink(missing_ok=True)
+                raise
+            time.sleep(0.5)

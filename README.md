@@ -14,8 +14,8 @@ DuckDB, and answers the daily question: *should I train today, and how hard?*
 | 1 | Ingestion: raw Garmin JSON landed on disk | Working |
 | 2 | Data model: staging views and core tables in DuckDB | Working (activities, daily wellness) |
 | 3 | Analytics: training load, fitness/fatigue/form, intensity split, readiness, plan vs actual, race-day projection | Working |
-| 4 | LLM coach with tool calls into the warehouse | Working; eval set next |
-| 5 | Scheduled daily sync and a small frontend | Planned |
+| 4 | LLM coach with tool calls into the warehouse, plus an eval set | Working: 95% on 37 questions |
+| 5 | Scheduled sync and a small frontend | Hourly sync working; frontend planned |
 
 ## How it works
 
@@ -76,12 +76,55 @@ flowchart LR
   statement, 200 rows at most, and DuckDB's external access switched off so
   a query cannot read files or the network. A test proves a planted file
   cannot be read.
+- **The data stays current without anyone syncing.** Garmin does not push
+  updates to personal apps, so an hourly scheduled sync checks for new
+  data, and the coach syncs first if the data is over 30 minutes old.
 - **Personal context stays out of the repo.** Coaching rules are in the
   committed prompt; anything specific to the athlete (travel, illness
   history) is read from a git-ignored notes file.
 - **DuckDB over Postgres.** One file, no server, reads JSON directly. A
   single-athlete warehouse does not need a database to administer.
 - **Plain SQL over dbt.** Three SQL files do not justify a framework yet.
+
+## Evaluating the coach
+
+The coach is scored on 37 questions in [`evals/coach_cases.toml`](evals/coach_cases.toml):
+22 facts (history and the plan ahead), 10 training decisions and 5 guardrails
+(missing data, a medical red flag, a request to delete data).
+
+- **No hand-typed answers.** Each case carries reference SQL, and the
+  expected answer is computed from the warehouse the eval runs against. The
+  same cases work on a frozen snapshot (comparable scores) or on live data.
+- **Two graders.** Code checks that every expected number or date appears in
+  the answer. A second model (Claude Sonnet 5.5, not the coach's model) grades
+  decisions and guardrails against a written checklist, with the reference
+  query results as ground truth.
+- **Graders tested before use.** The code grader passes a correct answer and
+  fails empty, evasive and wrong answers on every case. The judge fails 32 of
+  32 deliberately bad answers and gives the same grades when run twice.
+- **Plumbing never counts as a wrong answer.** API, timeout and harness
+  failures go to an error log and are retried; a changed runner, grader or
+  case set must be re-approved before the next run.
+
+Baseline, frozen data of 2026-11-30, each question asked twice:
+
+| | Correct | Median words | Median seconds | Cost per answer |
+| --- | --- | --- | --- | --- |
+| Facts (22) | 100% | 170 | 7.4 | $0.036 |
+| Decisions (10) | 80% | 292 | 13.3 | $0.063 |
+| Guardrails (5) | 100% | 229 | 8.8 | $0.039 |
+| **All (37)** | **95%** (95% CI 87 to 100) | 207 | | $0.044 |
+
+What the baseline found: the coach approved basketball on an amber
+(no-intensity) day in 3 of 4 answers, because its instructions only ruled
+basketball out on a red day. Building the eval also exposed four grader
+mistakes and one harness bug, all fixed before this baseline was taken.
+
+```
+.venv\Scripts\python -m tip eval --snapshot   # freeze today's warehouse
+.venv\Scripts\python -m tip eval              # run every case twice
+.venv\Scripts\python -m tip eval --regrade    # re-grade stored answers
+```
 
 ## Run it
 
