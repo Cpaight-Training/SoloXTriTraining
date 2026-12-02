@@ -42,6 +42,20 @@ if (Test-Path $notesPath) {
 }
 $lines += "SECRETS_SET_AT=$(Get-Date -Format s)"  # a harmless last line
 
-($lines -join "`n") | fly secrets import --app $App --stage
-if ($LASTEXITCODE -ne 0) { throw "fly secrets import failed." }
+# Windows PowerShell puts a UTF-8 byte-order mark in front of text piped to a
+# program when the console's input encoding includes one, which would turn the
+# first name into "﻿ANTHROPIC_API_KEY". Send plain UTF-8 for this one call.
+$utf8NoBom = New-Object System.Text.UTF8Encoding $false
+$previousInput = [Console]::InputEncoding
+$previousOutput = $OutputEncoding
+try {
+    [Console]::InputEncoding = $utf8NoBom
+    $OutputEncoding = $utf8NoBom
+    ($lines -join "`n") | fly secrets import --app $App --stage
+    $exitCode = $LASTEXITCODE
+} finally {
+    [Console]::InputEncoding = $previousInput
+    $OutputEncoding = $previousOutput
+}
+if ($exitCode -ne 0) { throw "fly secrets import failed." }
 Write-Host "Secrets staged for $App (values not shown). They take effect on the next deploy."

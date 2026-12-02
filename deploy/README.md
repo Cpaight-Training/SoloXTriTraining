@@ -43,8 +43,11 @@ front of everything. About $5 to 7 a month on Fly, plus API use.
 4. **Set the secrets** (you run this; it never prints them):
 
    ```powershell
-   .\deploy\set-secrets.ps1 -App tri-trainer
+   powershell -ExecutionPolicy Bypass -File .\deploy\set-secrets.ps1 -App tri-trainer
    ```
+
+   (Windows blocks scripts by default; `-ExecutionPolicy Bypass` allows this
+   one run without changing the system setting.)
 
 5. **Deploy:**
 
