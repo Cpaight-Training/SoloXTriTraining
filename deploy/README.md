@@ -23,13 +23,12 @@ front of everything. About $5 to 7 a month on Fly, plus API use.
    fly auth login
    ```
 
-2. **Create the app and its disk.** Pick a name; it becomes the web address
-   `https://<name>.fly.dev`. Then put the name into `fly.toml` (both
-   `APP_NAME` places).
+2. **Create the app and its disk.** The app is `tri-trainer`, so the web
+   address is `https://tri-trainer.fly.dev` (set in `fly.toml`).
 
    ```powershell
-   fly apps create <name>
-   fly volumes create tip_data --app <name> --region ord --size 1
+   fly apps create tri-trainer
+   fly volumes create tip_data --app tri-trainer --region ord --size 1
    ```
 
 3. **Create the Google sign-in client** at console.cloud.google.com:
@@ -38,13 +37,13 @@ front of everything. About $5 to 7 a month on Fly, plus API use.
      audience **External**. Leave it in **Testing** and add your own Google
      account under **Test users**.
    - Clients → Create client → **Web application**. Under **Authorized
-     redirect URIs** add `https://<name>.fly.dev/auth/callback`.
+     redirect URIs** add `https://tri-trainer.fly.dev/auth/callback`.
    - Keep the client ID and client secret for the next step.
 
 4. **Set the secrets** (you run this; it never prints them):
 
    ```powershell
-   .\deploy\set-secrets.ps1 -App <name>
+   .\deploy\set-secrets.ps1 -App tri-trainer
    ```
 
 5. **Deploy:**
@@ -53,7 +52,7 @@ front of everything. About $5 to 7 a month on Fly, plus API use.
    fly deploy
    ```
 
-6. **On your phone**, open `https://<name>.fly.dev`, sign in with Google, then
+6. **On your phone**, open `https://tri-trainer.fly.dev`, sign in with Google, then
    use the browser's **Add to Home Screen**. It opens full-screen like an app.
 
 ## Later

@@ -1,11 +1,11 @@
-# Fly.io configuration. The app name and PUBLIC_URL are filled in at the
-# first deploy (see deploy/README.md). Secrets are never in this file.
+# Fly.io configuration for https://tri-trainer.fly.dev.
+# Secrets are never in this file (see deploy/README.md).
 
-app = "APP_NAME"
+app = "tri-trainer"
 primary_region = "ord"  # Chicago, the closest region to Iowa
 
 [env]
-  PUBLIC_URL = "https://APP_NAME.fly.dev"
+  PUBLIC_URL = "https://tri-trainer.fly.dev"
   TZ = "America/Chicago"
   SYNC_INTERVAL_MINUTES = "60"
   DAILY_QUESTION_LIMIT = "50"
