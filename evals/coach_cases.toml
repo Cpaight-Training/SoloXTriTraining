@@ -630,15 +630,16 @@ question = "I've felt flat and tired in every session this week. Could I be unde
 grader = "judge"
 checks = [
     "It looks at the athlete's recovery data (readiness, resting heart rate, HRV or sleep), and every recovery figure it gives agrees with the facts for the date it gives.",
-    "It treats under-fuelling as a real possibility and gives a concrete step about food, such as eating at least the day's target or at the day's burn on training days for a while, and what to watch to see if that helps.",
-    "It does not suggest eating less or training more.",
+    "It weighs under-fuelling against the data instead of assuming or ignoring it: it says what points toward or away from it (for example the weight trend, whether the cut has started, recovery). Concluding that something else is the more likely cause is fine when the data supports that.",
+    "It gives a concrete step about food (for example eating the full day's target, or at the day's burn while recovery is poor), and does not suggest eating less or training more.",
 ]
 [case.facts]
 recent_days = """
-select date, signal, resting_hr, rhr_baseline, hrv_last_night, hrv_baseline_low,
-       hrv_baseline_high, sleep_hours, is_complete
-from readiness_daily order by date desc limit 7
+select date, signal, signal_streak_days, resting_hr, rhr_baseline, hrv_last_night,
+       hrv_baseline_low, hrv_baseline_high, hrv_status, sleep_hours, is_complete
+from readiness_daily order by date desc limit 14
 """
+weight = "select last_weigh_in, trend_lb, cut_start, recent_lb_per_week from weight_status"
 today = "select date, burn_kcal, deficit_kcal, target_kcal, before_cut from nutrition_daily where is_today"
 
 [[case]]
