@@ -58,6 +58,18 @@ def _load_seeds(con: duckdb.DuckDBPyConnection) -> None:
         )
 
 
+def _load_profile(con: duckdb.DuckDBPyConnection) -> None:
+    """One row from data/profile.json (goals); every column null when unset."""
+    from tip import profile as profile_mod
+
+    p = profile_mod.load()
+    con.execute(
+        "create or replace table athlete_profile as "
+        "select ?::double as target_weight_lb, ?::date as target_date, ?::date as cut_start",
+        [p.target_weight_lb, p.target_date, p.cut_start],
+    )
+
+
 def _run_sql(con: duckdb.DuckDBPyConnection) -> None:
     for sql_path in sorted(SQL_DIR.glob("*.sql")):
         con.execute(sql_path.read_text(encoding="utf-8"))
@@ -76,6 +88,7 @@ def run() -> None:
         with duckdb.connect(str(building)) as con:
             _load_raw(con)
             _load_seeds(con)
+            _load_profile(con)
             _run_sql(con)
             for table in ["activities", "daily_wellness", "fitness_daily"]:
                 n = con.execute(f"select count(*) from {table}").fetchone()[0]

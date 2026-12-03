@@ -20,13 +20,61 @@
     <h1>Tri-Trainer</h1>
     <p class="sub" id="race-countdown">&nbsp;</p>
   </div>
-  <button class="ghost" id="new-chat" type="button" title="Start a new conversation">New chat</button>
+  <div class="top-actions">
+    <button class="ghost" id="goals-toggle" type="button" aria-expanded="false" aria-controls="goals">Goals</button>
+    <button class="ghost" id="new-chat" type="button" title="Start a new conversation">New chat</button>
+  </div>
 </header>
 
 <main id="scroll">
+  <form class="card goals" id="goals" hidden>
+    <h2>Goals and reminders</h2>
+    <div class="field-row">
+      <label>Goal weight (lb)
+        <input id="goal-weight" type="number" inputmode="decimal" min="80" max="500" step="0.1" placeholder="none">
+      </label>
+      <label>By
+        <input id="goal-date" type="date">
+      </label>
+    </div>
+    <div class="field-row">
+      <label>Start losing from
+        <input id="goal-cut-start" type="date">
+      </label>
+    </div>
+    <p class="hint">Leave the weight empty for no weight goal; targets then aim to maintain. Leave "By" empty for race day, and "Start losing from" empty to start now. Until then, targets are for maintenance.</p>
+
+    <fieldset>
+      <legend>Weigh-in days</legend>
+      <div class="days" id="goal-days"></div>
+    </fieldset>
+    <div class="field-row">
+      <label>Reminder at
+        <input id="goal-time" type="time" required>
+      </label>
+      <label class="check">
+        <input id="goal-reminders" type="checkbox"> Send reminders
+      </label>
+    </div>
+
+    <div class="goal-actions">
+      <button type="submit" class="primary" id="goals-save">Save</button>
+      <span class="hint" id="goals-status" role="status"></span>
+    </div>
+
+    <h3>Notifications on this phone</h3>
+    <p class="hint" id="push-status">&nbsp;</p>
+    <div class="goal-actions">
+      <button type="button" class="ghost" id="push-enable">Turn on</button>
+      <button type="button" class="ghost" id="push-test" hidden>Send a test</button>
+    </div>
+  </form>
+
   <section class="card today" id="today" aria-live="polite">
     <p class="muted">Loading today&hellip;</p>
   </section>
+
+  <section class="card body" id="body-card" hidden></section>
 
   <section class="thread" id="thread" aria-live="polite"></section>
 
@@ -35,6 +83,7 @@
     <button type="button" class="chip">How long should I bike today?</button>
     <button type="button" class="chip">Am I behind on the bike?</button>
     <button type="button" class="chip">Will my taper leave me fresh?</button>
+    <button type="button" class="chip">What should I eat today?</button>
   </div>
 </main>
 

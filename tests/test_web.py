@@ -238,3 +238,84 @@ def test_out_of_credit_message_is_plain():
     message = explain_api_error(Exception("Your credit balance is too low to access the Anthropic API."))
     assert message.startswith("Your Anthropic API credit has run out")
     assert "{" not in message
+
+
+# ---------- goals and notifications ----------
+
+from datetime import date, datetime
+
+from tip import profile as profile_mod
+from tip.web import push
+
+FCM = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc123",
+       "keys": {"p256dh": "BPublicKeyStandIn", "auth": "authSecret"}}
+
+
+def test_goals_load_save_and_validate(warehouse):
+    client = signed_in_client()
+    first = client.get("/api/profile").json()
+    assert first["profile"]["target_weight_lb"] is None
+    assert len(first["push_public_key"]) > 80            # a P-256 public key, base64url
+    assert first["phones_subscribed"] == 0
+
+    saved = client.post("/api/profile", json={"target_weight_lb": 180, "weigh_in_days": [0, 3]},
+                        headers={"Origin": PUBLIC})
+    assert saved.status_code == 200
+    assert profile_mod.load().target_weight_lb == 180.0
+    assert client.get("/api/today").status_code == 200   # the rebuilt warehouse still serves
+
+    bad = client.post("/api/profile", json={"target_weight_lb": 20}, headers={"Origin": PUBLIC})
+    assert bad.status_code == 422
+    assert profile_mod.load().target_weight_lb == 180.0  # unchanged
+
+
+def test_goals_refuse_cross_site_and_signed_out(warehouse):
+    client = signed_in_client()
+    assert client.post("/api/profile", json={}, headers={"Origin": "https://evil.example"}).status_code == 403
+    anon = TestClient(web_app.create_app(make_settings(), make_coach=FakeCoach), base_url=PUBLIC)
+    assert anon.get("/api/profile").status_code == 401
+
+
+def test_push_subscriptions_only_accept_real_push_services(warehouse):
+    client = signed_in_client()
+    hdr = {"Origin": PUBLIC}
+    for endpoint in ["http://fcm.googleapis.com/x", "https://169.254.169.254/latest",
+                     "https://evil.example/fcm.googleapis.com", "https://fcm.googleapis.com.evil.example/x"]:
+        r = client.post("/api/push/subscribe", json={**FCM, "endpoint": endpoint}, headers=hdr)
+        assert r.status_code == 422, endpoint
+    assert client.post("/api/push/subscribe", json=FCM, headers=hdr).json()["phones_subscribed"] == 1
+    assert client.post("/api/push/subscribe", json=FCM, headers=hdr).json()["phones_subscribed"] == 1  # no duplicates
+    apple = {**FCM, "endpoint": "https://web.push.apple.com/QGxyz"}
+    assert client.post("/api/push/subscribe", json=apple, headers=hdr).json()["phones_subscribed"] == 2
+    assert client.post("/api/push/unsubscribe", json={"endpoint": FCM["endpoint"]}, headers=hdr).json()["phones_subscribed"] == 1
+
+
+def test_push_key_is_created_once_and_kept_private(warehouse):
+    first = push.public_key()
+    assert push.public_key() == first
+    assert push.KEY_PATH.exists()
+
+
+def test_service_worker_is_served_from_the_root(warehouse):
+    client = signed_in_client()
+    r = client.get("/sw.js")
+    assert r.status_code == 200 and "showNotification" in r.text
+    assert r.headers["content-type"].startswith("text/javascript")
+
+
+@pytest.mark.parametrize("now, last_sent, weighed, due", [
+    (datetime(2026, 12, 7, 7, 30), None, False, True),             # Monday, after 07:00
+    (datetime(2026, 12, 7, 6, 59), None, False, False),            # too early
+    (datetime(2026, 12, 7, 10, 1), None, False, False),            # window over
+    (datetime(2026, 12, 8, 7, 30), None, False, False),            # Tuesday: not a weigh-in day
+    (datetime(2026, 12, 7, 7, 30), date(2026, 12, 7), False, False),  # already sent today
+    (datetime(2026, 12, 7, 7, 30), None, True, False),             # already weighed in
+])
+def test_reminder_timing(now, last_sent, weighed, due):
+    p = profile_mod.validate({"weigh_in_days": [0, 3], "reminder_time": "07:00"})
+    assert push.reminder_due(now, p, last_sent, weighed) is due
+
+
+def test_reminders_can_be_switched_off():
+    p = profile_mod.validate({"weigh_in_days": [0], "reminders": False})
+    assert push.reminder_due(datetime(2026, 12, 7, 7, 30), p, None, False) is False

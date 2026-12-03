@@ -174,3 +174,44 @@ main {
   display: grid; place-items: center;
 }
 .composer button:disabled { opacity: 0.45; cursor: default; }
+
+/* ----- header actions ----- */
+.top-actions { display: flex; gap: 8px; }
+
+/* ----- weight and fuel ----- */
+.card.body { margin-top: 12px; }
+.section-title.first { margin-top: 0; }
+.fuel { display: flex; align-items: baseline; gap: 6px; }
+.fuel .big { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.fuel .unit { color: var(--muted); font-size: 15px; }
+.nudge {
+  margin: 10px 0 0; padding: 8px 10px; border-radius: 10px;
+  background: var(--amber-bg); color: var(--amber); font-size: 14px; font-weight: 600;
+}
+
+/* ----- goals panel ----- */
+.card.goals { margin-bottom: 12px; display: grid; gap: 10px; }
+.goals h2 { font-size: 17px; margin: 0; }
+.goals h3 { font-size: 15px; margin: 8px 0 0; }
+.goals label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.goals input[type="number"], .goals input[type="date"], .goals input[type="time"] {
+  font: inherit; font-size: 16px; /* 16px stops iOS zooming in */
+  color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; width: 100%;
+}
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.goals .check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text); padding-bottom: 8px; }
+.goals fieldset { border: 0; padding: 0; margin: 0; }
+.goals legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+.days { display: flex; flex-wrap: wrap; gap: 6px; }
+.goals .day {
+  display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--text);
+  border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px;
+}
+.hint { margin: 0; font-size: 13px; color: var(--muted); }
+.goal-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.primary {
+  background: var(--accent); color: var(--accent-text); border: 0;
+  border-radius: 999px; padding: 8px 18px; font-weight: 600;
+}
+.primary:disabled { opacity: 0.5; cursor: default; }

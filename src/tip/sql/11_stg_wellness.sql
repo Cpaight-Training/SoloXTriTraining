@@ -9,6 +9,14 @@ select
     try_cast(payload ->> '$.bodyBatteryLowestValue' as integer)   as body_battery_low,
     try_cast(payload ->> '$.averageStressLevel' as integer)       as avg_stress,
     try_cast(payload ->> '$.totalSteps' as integer)               as steps,
+    -- Garmin's calorie estimates: total = resting (BMR) + active, where
+    -- active includes workouts. resting_kcal_in_workouts is the BMR share of
+    -- the workout calories, which Garmin's workout totals also include.
+    try_cast(payload ->> '$.totalKilocalories' as double)         as kcal_total,
+    try_cast(payload ->> '$.activeKilocalories' as double)        as kcal_active,
+    try_cast(payload ->> '$.bmrKilocalories' as double)           as kcal_bmr,
+    try_cast(payload ->> '$.restingCaloriesFromActivity' as double)
+                                                                  as kcal_resting_in_workouts,
     complete,
     fetched_at
 from raw_stats;

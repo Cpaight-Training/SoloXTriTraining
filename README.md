@@ -15,7 +15,8 @@ DuckDB, and answers the daily question: *should I train today, and how hard?*
 | 2 | Data model: staging views and core tables in DuckDB | Working (activities, daily wellness) |
 | 3 | Analytics: training load, fitness/fatigue/form, intensity split, readiness, plan vs actual, race-day projection | Working |
 | 4 | LLM coach with tool calls into the warehouse, plus an eval set | Working: 100% on 37 questions (version 4) |
-| 5 | Web app on Fly.io: API, phone page, Google sign-in, in-app sync | Built and tested locally; deploy steps in [`deploy/`](deploy/README.md) |
+| 5 | Web app on Fly.io: API, phone page, Google sign-in, in-app sync | Live; deploy steps in [`deploy/`](deploy/README.md) |
+| 6 | Weight, weigh-in reminders, and daily calorie and macro targets from training load | Working |
 
 ## How it works
 
@@ -113,6 +114,38 @@ looks things up.
 ```
 .venv\Scripts\python -m tip serve    # http://127.0.0.1:8080, no sign-in, this computer only
 ```
+
+## Weight and fuel
+
+Daily calorie and macro targets that follow the training load, a smoothed
+weight trend against an optional goal, and weigh-in reminders pushed to the
+phone (`sql/35_nutrition.sql`, `web/push.py`).
+
+- **Goals are settings, not code.** Goal weight, goal date, when to start
+  the cut and the weigh-in schedule live in a git-ignored profile, edited
+  from the app. Every field is optional: with no weight goal the targets aim
+  for maintenance. This is the seed of an onboarding flow.
+- **Burn from Garmin, checked by the scale.** A day's burn is the 28-day
+  median of Garmin's non-exercise calories plus the active part of that
+  day's expected workouts. Garmin can be off by 10-20%, so the smoothed
+  weight trend is the check, and the coach is told to say so when the two
+  disagree.
+- **The plan has weekly hours, not days.** A day's expected training is the
+  athlete's usual amount for that weekday over the last 8 weeks, scaled by
+  that plan week's volume; once today's training exceeds it, the actual
+  counts instead.
+- **Fuel the work first.** The deficit is capped at 20% of the day's burn
+  and dropped on days with 2 h or more of training and in taper and
+  recovery weeks. Protein, carb and fat minimums (per kg of goal weight)
+  set a floor the target never goes under, so a deficit gives way before
+  fuel does.
+- **Honest pace.** The dashboard shows the pace the goal needs and the pace
+  the targets actually give, and where that leaves the weight when the
+  taper starts.
+- **Reminders without a third-party service.** Standard Web Push: the app
+  signs notifications with its own key, generated on the data volume, and
+  only sends to the browser vendors' push services, never to an arbitrary
+  address from a request.
 
 ## Evaluating the coach
 

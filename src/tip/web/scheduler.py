@@ -29,6 +29,15 @@ def run_once(days: int = refresh.RECENT_DAYS) -> bool:
         _lock.release()
 
 
+def rebuild() -> None:
+    """Rebuild the warehouse from the files already on disk (after the goals
+    change). Waits for a running sync to finish rather than racing it."""
+    from tip import load
+
+    with _lock:
+        load.run()
+
+
 def is_running() -> bool:
     return _lock.locked()
 

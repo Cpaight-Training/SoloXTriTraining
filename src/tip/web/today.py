@@ -31,7 +31,8 @@ def _all(con, sql: str) -> list[dict]:
 
 
 def snapshot() -> dict:
-    """Today's readiness, fitness, this plan week and the race countdown."""
+    """Today's readiness, fitness, this plan week, the race countdown, weight
+    against the goal, and today's fuel targets."""
     with connect_read_only(config.DB_PATH) as con:
         readiness = _one(
             con,
@@ -65,6 +66,22 @@ def snapshot() -> dict:
             "p.ctl_today, p.ctl_race_day, p.tsb_race_day "
             "from race r left join race_day_projection p on p.scope = 'triathlon'",
         )
+        weight = _one(
+            con,
+            "select s.last_weigh_in, s.last_weight_lb, s.trend_lb, s.days_since_weigh_in, "
+            "s.target_weight_lb, s.target_date, s.cut_start, "
+            "s.cut_start - (select max(date) from calendar) as days_until_cut, "
+            "s.deficit_end, s.lb_to_go, s.weeks_left, "
+            "s.required_lb_per_week, s.recent_lb_per_week, s.pace_note, "
+            "p.lb_per_week as targets_lb_per_week, p.projected_weight_lb as targets_projected_lb "
+            "from weight_status s left join weight_pace_from_targets p on true",
+        )
+        fuel = _one(
+            con,
+            "select date, expected_training_h, basis, burn_kcal, deficit_kcal, target_kcal, "
+            "protein_g, carbs_g, fat_g, session_carbs_g_per_h, week_type, before_cut "
+            "from nutrition_daily where is_today",
+        )
     order = ["swim", "bike", "run", "strength"]
     week.sort(key=lambda r: order.index(r["discipline"]))
     return {
@@ -82,4 +99,6 @@ def snapshot() -> dict:
             ],
         },
         "race": race,
+        "weight": weight,
+        "fuel": fuel,
     }

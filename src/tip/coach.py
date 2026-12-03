@@ -99,10 +99,11 @@ def get_status() -> str:
     baseline, HRV, sleep, whether the day is complete); fitness, fatigue and
     form now for every scope; planned against actual hours for the current
     and previous two plan weeks; the intensity split for the last 4 weeks;
-    workouts from the last 7 days; and the race-day projection.
+    workouts from the last 7 days; the race-day projection; weight against
+    the goal; and calorie and macro targets for today and the next six days.
 
-    Call this first for any question about today, this week, readiness, or
-    whether and how to train.
+    Call this first for any question about today, this week, readiness,
+    whether and how to train, weight, or what to eat.
     """
     with _connect() as con:
         as_of = con.execute("select max(date) from calendar").fetchone()[0]
@@ -141,6 +142,18 @@ def get_status() -> str:
                 con, "select * from race_day_projection order by scope"
             ),
         }
+        # Older warehouses (the eval snapshot) predate the weight views.
+        tables = {r[0] for r in con.execute("select table_name from information_schema.tables").fetchall()}
+        if "weight_status" in tables:
+            status["weight"] = _records(
+                con,
+                "select s.*, p.lb_per_week as targets_lb_per_week, "
+                "p.projected_weight_lb as targets_projected_weight_lb "
+                "from weight_status s left join weight_pace_from_targets p on true",
+            )
+            status["nutrition_next_7_days"] = _records(
+                con, "select * from nutrition_daily order by date"
+            )
     return _dump(status)
 
 

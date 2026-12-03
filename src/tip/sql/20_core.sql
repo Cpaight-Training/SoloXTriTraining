@@ -67,6 +67,10 @@ select
     st.body_battery_low,
     st.avg_stress,
     st.steps,
+    st.kcal_total,
+    st.kcal_active,
+    st.kcal_bmr,
+    st.kcal_resting_in_workouts,
     round(w.weight_kg, 1)                   as weight_kg,
     round(w.weight_kg * 2.20462, 1)         as weight_lb,
     coalesce(st.complete, false)

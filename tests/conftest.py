@@ -1,0 +1,18 @@
+"""Keep every test away from the real data folder: the athlete's goals and the
+app's push keys and subscriptions live under data/, which tests must neither
+read nor write."""
+
+import pytest
+
+from tip import profile
+from tip.web import push
+
+
+@pytest.fixture(autouse=True)
+def private_files_in_tmp(tmp_path, monkeypatch):
+    monkeypatch.setattr(profile, "PROFILE_PATH", tmp_path / "profile.json")
+    push_dir = tmp_path / "push"
+    monkeypatch.setattr(push, "PUSH_DIR", push_dir)
+    monkeypatch.setattr(push, "KEY_PATH", push_dir / "vapid_private.pem")
+    monkeypatch.setattr(push, "SUBS_PATH", push_dir / "subscriptions.json")
+    monkeypatch.setattr(push, "STATE_PATH", push_dir / "state.json")

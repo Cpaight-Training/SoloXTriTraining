@@ -4,6 +4,10 @@
     GET  /api/today        dashboard numbers
     POST /api/chat         ask the coach; answers stream back as server-sent events
     POST /api/reset        start a new conversation
+    GET  /api/profile      goals and reminder settings, plus the push key
+    POST /api/profile      save them (rebuilds the warehouse)
+    POST /api/push/subscribe, /api/push/unsubscribe, /api/push/test
+    GET  /sw.js            the service worker that shows notifications
     GET  /api/health       liveness, for the host's health check (no data)
     GET  /login, /auth/callback, POST /logout    Google sign-in
 
@@ -30,7 +34,8 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from tip import config, refresh
-from tip.web import scheduler, today
+from tip import profile as profile_mod
+from tip.web import push, scheduler, today
 from tip.web.settings import Settings, load
 
 log = logging.getLogger("tip.web")
@@ -140,6 +145,8 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         scheduler.start(settings.sync_interval_minutes, stop)
+        if settings.sync_interval_minutes > 0:
+            push.start(settings.public_url, lambda: scheduler.run_once(), stop)
         yield
         stop.set()
 
@@ -269,6 +276,63 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
             "running": scheduler.is_running(),
         }
         return data
+
+    @app.get("/sw.js")
+    async def service_worker():
+        # Served from the root so it can show notifications for the whole app.
+        return FileResponse(
+            STATIC_DIR / "sw.js",
+            media_type="text/javascript",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/api/profile")
+    async def api_profile(_user: str = Depends(require_user)):
+        p = profile_mod.load()
+        return {
+            "profile": p.to_json(),
+            "push_public_key": await asyncio.to_thread(push.public_key),
+            "phones_subscribed": len(push.subscriptions()),
+        }
+
+    @app.post("/api/profile")
+    async def api_profile_save(request: Request, _user: str = Depends(require_user), _=Depends(require_same_origin)):
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise profile_mod.ProfileError("Expected the settings as an object.")
+            p = profile_mod.validate(body)
+        except (profile_mod.ProfileError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        profile_mod.save(p)
+        if config.DB_PATH.exists():
+            await asyncio.to_thread(scheduler.rebuild)
+        return {"ok": True, "profile": p.to_json()}
+
+    @app.post("/api/push/subscribe")
+    async def api_push_subscribe(request: Request, _user: str = Depends(require_user), _=Depends(require_same_origin)):
+        try:
+            body = await request.json()
+            push.subscribe(body if isinstance(body, dict) else {})
+        except (push.SubscriptionError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {"ok": True, "phones_subscribed": len(push.subscriptions())}
+
+    @app.post("/api/push/unsubscribe")
+    async def api_push_unsubscribe(request: Request, _user: str = Depends(require_user), _=Depends(require_same_origin)):
+        body = await request.json()
+        endpoint = body.get("endpoint") if isinstance(body, dict) else None
+        if isinstance(endpoint, str):
+            push.unsubscribe(endpoint)
+        return {"ok": True, "phones_subscribed": len(push.subscriptions())}
+
+    @app.post("/api/push/test")
+    async def api_push_test(_user: str = Depends(require_user), _=Depends(require_same_origin)):
+        sent = await asyncio.to_thread(
+            push.send, "Tri-Trainer", "Notifications are working. Weigh-in reminders will look like this.",
+            settings.public_url,
+        )
+        return {"ok": sent > 0, "sent": sent}
 
     @app.post("/api/reset")
     async def api_reset(body: ResetIn, _user: str = Depends(require_user), _=Depends(require_same_origin)):

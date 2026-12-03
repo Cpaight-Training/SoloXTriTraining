@@ -131,6 +131,85 @@ function renderToday(data) {
   card.append(el("p", { class: "sync" }, syncText + (r.is_complete === false ? " · today still in progress" : "")));
 }
 
+// ---------- weight and fuel ----------
+
+function kcal(value) {
+  return value === null || value === undefined ? "–" : Math.round(value).toLocaleString();
+}
+
+function stat(label, value, note) {
+  return el("div", { class: "stat" },
+    el("div", { class: "label" }, label),
+    el("div", { class: "value" }, value),
+    el("div", { class: "note" }, note || ""));
+}
+
+function renderBody(data) {
+  const card = $("body-card");
+  const w = data.weight;
+  const f = data.fuel;
+  card.replaceChildren();
+  if (!w && !f) { card.hidden = true; return; }
+  card.hidden = false;
+
+  if (f && f.target_kcal !== null && f.target_kcal !== undefined) {
+    const basis = f.basis === "done so far" ? "with today's training so far"
+      : `a ${f.basis}`;
+    const cutLater = f.before_cut && w && w.cut_start;
+    const gap = f.deficit_kcal > 0 ? `${kcal(f.deficit_kcal)} below your burn`
+      : f.deficit_kcal < 0 ? `${kcal(-f.deficit_kcal)} above your burn, to fuel training`
+      : cutLater ? `Maintenance until the cut starts ${fmtDate(w.cut_start)}`
+      : "About what you burn";
+    card.append(
+      el("p", { class: "section-title first" }, "Today's fuel"),
+      el("div", { class: "fuel" },
+        el("span", { class: "big" }, kcal(f.target_kcal)),
+        el("span", { class: "unit" }, "kcal")),
+      el("p", { class: "reason" },
+        `${gap}. Burn about ${kcal(f.burn_kcal)}, based on ${basis} (${num(f.expected_training_h, 1)} h of training).`),
+    );
+    if (f.protein_g !== null && f.protein_g !== undefined) {
+      card.append(el("div", { class: "stats" },
+        stat("Protein", `${num(f.protein_g)} g`),
+        stat("Carbs", `${num(f.carbs_g)} g`),
+        stat("Fat", `${num(f.fat_g)} g`)));
+    }
+    if (f.session_carbs_g_per_h) {
+      card.append(el("p", { class: "reason" },
+        `In sessions over 75 minutes, take about ${f.session_carbs_g_per_h} g of carbs an hour (part of today's carbs, not extra).`));
+    }
+  }
+
+  if (w) {
+    card.append(el("p", { class: "section-title" }, "Weight"));
+    if (w.last_weight_lb === null || w.last_weight_lb === undefined) {
+      card.append(el("p", { class: "reason" }, "No weigh-ins yet. Log one in Garmin Connect and it shows up here within the hour."));
+      return;
+    }
+    const weighedToday = w.days_since_weigh_in === 0;
+    card.append(el("div", { class: "stats" },
+      stat("Weight", num(w.last_weight_lb, 1), weighedToday ? "today" : fmtDate(w.last_weigh_in)),
+      stat("Trend", num(w.trend_lb, 1), "smoothed"),
+      w.target_weight_lb
+        ? stat("Goal", num(w.target_weight_lb, 0), `by ${fmtDate(w.target_date)}`)
+        : stat("Goal", "–", "none set")));
+    if (w.target_weight_lb && w.lb_to_go > 0 && w.required_lb_per_week) {
+      const from = w.days_until_cut > 0 ? ` from ${fmtDate(w.cut_start)}` : "";
+      let line = `${num(w.lb_to_go, 1)} lb to go: ${num(w.required_lb_per_week, 2)} lb a week${from} until the taper starts ${fmtDate(w.deficit_end)}.`;
+      if (w.targets_lb_per_week !== null && w.targets_lb_per_week !== undefined) {
+        line += ` This week's targets give about ${num(w.targets_lb_per_week, 1)} lb a week, which reaches about ${num(w.targets_projected_lb, 0)} by then.`;
+      }
+      card.append(el("p", { class: "reason" }, line));
+    } else if (w.pace_note) {
+      card.append(el("p", { class: "reason" }, w.pace_note[0].toUpperCase() + w.pace_note.slice(1) + "."));
+    }
+    if (w.days_since_weigh_in >= 4) {
+      card.append(el("p", { class: "nudge" },
+        `Last weigh-in was ${w.days_since_weigh_in} days ago. Weigh in tomorrow morning, before breakfast.`));
+    }
+  }
+}
+
 async function loadToday() {
   try {
     const response = await api("/api/today");
@@ -140,6 +219,7 @@ async function loadToday() {
       return;
     }
     renderToday(data);
+    renderBody(data);
   } catch (err) {
     if (err.message !== "signed out") {
       $("today").replaceChildren(el("p", { class: "muted" }, "Couldn't reach the server."));
@@ -295,6 +375,153 @@ async function ask(question) {
   }
 }
 
+// ---------- goals and reminders ----------
+
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+let pushKey = null;
+
+function postJson(path, body) {
+  return api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function buildDayBoxes() {
+  const box = $("goal-days");
+  if (box.childElementCount) return;
+  DAY_LABELS.forEach((name, i) => {
+    box.append(el("label", { class: "day" },
+      el("input", { type: "checkbox", value: String(i) }), name));
+  });
+}
+
+async function loadGoals() {
+  buildDayBoxes();
+  const response = await api("/api/profile");
+  if (!response.ok) { $("goals-status").textContent = "Couldn't load your goals."; return; }
+  const data = await response.json();
+  const p = data.profile;
+  pushKey = data.push_public_key;
+  $("goal-weight").value = p.target_weight_lb ?? "";
+  $("goal-date").value = p.target_date ?? "";
+  $("goal-cut-start").value = p.cut_start ?? "";
+  $("goal-time").value = p.reminder_time;
+  $("goal-reminders").checked = p.reminders;
+  for (const box of $("goal-days").querySelectorAll("input")) {
+    box.checked = p.weigh_in_days.includes(Number(box.value));
+  }
+  await showPushState();
+}
+
+async function saveGoals(event) {
+  event.preventDefault();
+  const status = $("goals-status");
+  const body = {
+    target_weight_lb: $("goal-weight").value === "" ? null : Number($("goal-weight").value),
+    target_date: $("goal-date").value || null,
+    cut_start: $("goal-cut-start").value || null,
+    weigh_in_days: [...$("goal-days").querySelectorAll("input:checked")].map((b) => Number(b.value)),
+    reminder_time: $("goal-time").value,
+    reminders: $("goal-reminders").checked,
+  };
+  status.textContent = "Saving and recalculating…";
+  $("goals-save").disabled = true;
+  try {
+    const response = await postJson("/api/profile", body);
+    const data = await response.json().catch(() => ({}));
+    status.textContent = response.ok ? "Saved." : (data.detail || "Couldn't save.");
+    if (response.ok) loadToday();
+  } catch (err) {
+    if (err.message !== "signed out") status.textContent = "Couldn't reach the server.";
+  } finally {
+    $("goals-save").disabled = false;
+  }
+}
+
+// ----- notifications -----
+
+function pushSupported() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+
+function keyBytes(base64url) {
+  const pad = "=".repeat((4 - (base64url.length % 4)) % 4);
+  const raw = atob((base64url + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function currentSubscription() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration("/");
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function showPushState() {
+  const status = $("push-status");
+  const enable = $("push-enable");
+  const test = $("push-test");
+  test.hidden = true;
+  enable.hidden = false;
+  if (!pushSupported()) {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    status.textContent = ios
+      ? "On iPhone, open Tri-Trainer from its home-screen icon to turn on notifications."
+      : "This browser can't receive notifications.";
+    enable.hidden = true;
+    return;
+  }
+  const sub = await currentSubscription();
+  if (sub) {
+    status.textContent = "On. Weigh-in reminders come to this phone.";
+    enable.textContent = "Turn off";
+    test.hidden = false;
+  } else if (Notification.permission === "denied") {
+    status.textContent = "Blocked. Allow notifications for Tri-Trainer in your phone's settings, then come back.";
+    enable.hidden = true;
+  } else {
+    status.textContent = "Off. Turn on to get weigh-in reminders.";
+    enable.textContent = "Turn on";
+  }
+}
+
+async function togglePush() {
+  const status = $("push-status");
+  try {
+    const existing = await currentSubscription();
+    if (existing) {
+      await postJson("/api/push/unsubscribe", { endpoint: existing.endpoint });
+      await existing.unsubscribe();
+    } else {
+      // Must run straight from the tap: phones only ask for permission then.
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") { await showPushState(); return; }
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushKey) });
+      const response = await postJson("/api/push/subscribe", sub.toJSON());
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        await sub.unsubscribe();
+        status.textContent = data.detail || "Couldn't turn notifications on.";
+        return;
+      }
+    }
+    await showPushState();
+  } catch (err) {
+    if (err.message !== "signed out") status.textContent = `Couldn't change notifications: ${err.message}`;
+  }
+}
+
+async function testPush() {
+  const status = $("push-status");
+  status.textContent = "Sending…";
+  const response = await postJson("/api/push/test", {});
+  const data = await response.json().catch(() => ({}));
+  status.textContent = data.ok ? "Sent. It should arrive in a few seconds." : "Nothing was delivered. Try turning notifications off and on.";
+}
+
 function autoGrow() {
   const input = $("input");
   input.style.height = "auto";
@@ -304,6 +531,21 @@ function autoGrow() {
 document.addEventListener("DOMContentLoaded", () => {
   loadToday();
   setInterval(loadToday, 5 * 60 * 1000);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+  $("goals-toggle").addEventListener("click", () => {
+    const panel = $("goals");
+    panel.hidden = !panel.hidden;
+    $("goals-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) {
+      $("goals-status").textContent = "";
+      loadGoals().catch(() => {});
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  });
+  $("goals").addEventListener("submit", saveGoals);
+  $("push-enable").addEventListener("click", togglePush);
+  $("push-test").addEventListener("click", testPush);
 
   $("composer").addEventListener("submit", (event) => {
     event.preventDefault();
