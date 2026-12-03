@@ -1,8 +1,9 @@
 """Background sync inside the web app.
 
 On a server there is no Windows Task Scheduler, so the app runs the Garmin
-sync itself on a timer. On first start with no warehouse, it backfills a
-year. A sync never runs twice at once.
+sync itself on a timer, starting with one sync at startup. On first start
+with no warehouse, it backfills a year instead. A sync never runs twice at
+once.
 """
 
 import logging
@@ -51,6 +52,10 @@ def start(interval_minutes: int, stop: threading.Event) -> threading.Thread | No
         if not config.DB_PATH.exists():
             log.info("no warehouse yet; backfilling %d days", BACKFILL_DAYS)
             run_once(BACKFILL_DAYS)
+        else:
+            # Sync (and so rebuild) on start, so a deploy that changes the
+            # SQL serves the new tables right away, not after an hour.
+            run_once()
         while not stop.wait(interval_minutes * 60):
             run_once()
 
