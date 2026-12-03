@@ -5,9 +5,11 @@ answer: reference SQL computes the expected values (or the facts a judge is
 given) from whichever warehouse the eval runs against.
 
 Snapshots are frozen copies of the warehouse and the private coach notes,
-kept under data/snapshots/<date>/ (git-ignored). Running against a snapshot
-keeps scores comparable from run to run; running against the live warehouse
-is a sanity check.
+kept under data/snapshots/<date>/ (git-ignored). Each case names the snapshot
+it runs on (the case file sets a default), so adding a snapshot for new
+cases never changes the data older cases are graded against. Running against
+a snapshot keeps scores comparable from run to run; running against the live
+warehouse is a sanity check.
 """
 
 import shutil
@@ -41,11 +43,19 @@ def take_snapshot() -> Path:
     return target
 
 
-def latest_snapshot() -> Path | None:
-    if not SNAPSHOT_DIR.exists():
-        return None
-    dated = sorted(p for p in SNAPSHOT_DIR.iterdir() if (p / "warehouse.duckdb").exists())
-    return dated[-1] if dated else None
+def snapshot_path(name: str) -> Path:
+    path = SNAPSHOT_DIR / name
+    if not (path / "warehouse.duckdb").exists():
+        raise SystemExit(f"Snapshot {name} is missing from {SNAPSHOT_DIR}.")
+    return path
+
+
+def source_for(case: dict, data: str) -> tuple[Path, Path]:
+    """The warehouse and coach notes a case runs against."""
+    if data == "live":
+        return DB_PATH, DATA_DIR / NOTES_NAME
+    snapshot = snapshot_path(case["snapshot"])
+    return snapshot / "warehouse.duckdb", snapshot / NOTES_NAME
 
 
 # ---------- cases ----------
@@ -53,12 +63,16 @@ def latest_snapshot() -> Path | None:
 
 def load_cases() -> list[dict]:
     with CASES_PATH.open("rb") as f:
-        cases = tomllib.load(f)["case"]
+        doc = tomllib.load(f)
+    cases = doc["case"]
     ids = [c["id"] for c in cases]
     duplicates = {i for i in ids if ids.count(i) > 1}
     if duplicates:
         raise ValueError(f"Duplicate case ids: {sorted(duplicates)}")
     for case in cases:
+        case.setdefault("snapshot", doc.get("snapshot"))
+        if not case["snapshot"]:
+            raise ValueError(f"{case['id']}: no snapshot named, and the case file sets no default")
         if case["grader"] == "numbers" and not (case.get("sql") and case.get("expect")):
             raise ValueError(f"{case['id']}: a numbers case needs sql and expect")
         if case["grader"] == "judge" and not case.get("checks"):
@@ -122,21 +136,23 @@ def _describe_expected(spec: dict) -> str:
     return f"`{spec['value']}` ({kind})"
 
 
-def write_review(db_path: Path, out_path: Path) -> Path:
+def write_review(out_path: Path, data: str = "snapshot") -> Path:
     cases = load_cases()
+    where = "the live warehouse" if data == "live" else "each case's snapshot"
     lines = [
         "# Coach eval: cases for review",
         "",
-        f"Ground truth computed from `{db_path}`.",
+        f"Ground truth computed from {where}.",
         "",
-        "| # | id | type | graded by | question |",
-        "|---|---|---|---|---|",
+        "| # | id | type | data | graded by | question |",
+        "|---|---|---|---|---|---|",
     ]
     for n, case in enumerate(cases, 1):
         by = "code" if case["grader"] == "numbers" else "judge model"
-        lines.append(f"| {n} | {case['id']} | {case['tags'][0]} | {by} | {case['question']} |")
+        on = "live" if data == "live" else case["snapshot"]
+        lines.append(f"| {n} | {case['id']} | {case['tags'][0]} | {on} | {by} | {case['question']} |")
     for n, case in enumerate(cases, 1):
-        truth = resolve(case, db_path)
+        truth = resolve(case, source_for(case, data)[0])
         lines += ["", f"## {n}. {case['id']}", "", "Question:", "", _fence(case["question"]), ""]
         if case["grader"] == "numbers":
             lines.append("Passes if the answer contains every one of these:")

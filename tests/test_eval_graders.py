@@ -36,3 +36,18 @@ def test_text_and_date_expectations():
     ]
     assert grade_numbers("Your biggest month was august; Base II starts Dec 14.", expected)[0] == 1
     assert grade_numbers("Your biggest month was July; Base II starts Dec 14.", expected)[0] == 0
+
+
+def test_each_case_runs_on_the_snapshot_it_names(tmp_path, monkeypatch):
+    from tip import evaluate
+
+    for name in ("2026-11-30", "2026-12-03"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "warehouse.duckdb").touch()
+    monkeypatch.setattr(evaluate, "SNAPSHOT_DIR", tmp_path)
+    cases = {c["id"]: c for c in evaluate.load_cases()}
+    old, new = cases["fact-bike-hours-october"], cases["fuel-calories-today"]
+    # A newer snapshot must not move older cases onto newer data.
+    assert evaluate.source_for(old, "snapshot")[0] == tmp_path / "2026-11-30" / "warehouse.duckdb"
+    assert evaluate.source_for(new, "snapshot")[0] == tmp_path / "2026-12-03" / "warehouse.duckdb"
+    assert evaluate.source_for(new, "live")[0] == evaluate.DB_PATH

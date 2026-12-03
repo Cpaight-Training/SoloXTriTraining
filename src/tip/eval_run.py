@@ -27,8 +27,8 @@ import re
 import threading
 from pathlib import Path
 
-from tip.config import DATA_DIR, DB_PATH, REPO_ROOT
-from tip.evaluate import EVAL_DIR, NOTES_NAME, latest_snapshot, load_cases, resolve
+from tip.config import REPO_ROOT
+from tip.evaluate import EVAL_DIR, load_cases, resolve, source_for
 
 JUDGE_MODEL = "claude-sonnet-5-5"
 
@@ -358,14 +358,6 @@ def run_eval(
         raise SystemExit("variant must be 'baseline' or v<N>")
 
     flow_dir = flow_dir_for(data)
-    if data == "snapshot":
-        snapshot = latest_snapshot()
-        if snapshot is None:
-            raise SystemExit("No snapshot yet. Run: python -m tip eval --snapshot")
-        db_path, notes_path = snapshot / "warehouse.duckdb", snapshot / NOTES_NAME
-    else:
-        db_path, notes_path = DB_PATH, DATA_DIR / NOTES_NAME
-
     if _read_state(flow_dir).get("harness_sha") != harness_sha():
         print(
             "The eval's runner, graders or cases have changed since they were last approved.\n"
@@ -375,13 +367,14 @@ def run_eval(
         )
         return 2
 
-    # The coach under test reads the warehouse and notes through these.
-    coach_module.DB_PATH = db_path
-    coach_module.NOTES_PATH = notes_path
-
     cases = [c for c in load_cases() if not only or c["id"] in only]
     if data != "snapshot":
         cases = [c for c in cases if not c.get("frozen_only")]
+    # Cases on the same data run together, since the coach reads one
+    # warehouse at a time.
+    groups: dict[tuple[Path, Path], list[dict]] = {}
+    for case in cases:
+        groups.setdefault(source_for(case, data), []).append(case)
 
     variant_dir = flow_dir / variant
     (variant_dir / "traces").mkdir(parents=True, exist_ok=True)
@@ -392,11 +385,6 @@ def run_eval(
         for line in results_path.read_text(encoding="utf-8").splitlines():
             row = json.loads(line)
             done.add((row["prompt_id"], row["rep"]))
-    todo = [(c, r) for c in cases for r in range(reps) if (c["id"], r) not in done]
-    print(
-        f"{len(cases)} cases x {reps} reps on {db_path.parent.name}: "
-        f"{len(todo)} to run, {len(done)} already done"
-    )
 
     judge_client = anthropic.Anthropic(max_retries=4)
     write_lock = threading.Lock()
@@ -409,7 +397,7 @@ def run_eval(
         # A hard wall-clock ceiling, so a hung call cannot hold the slot. The
         # abandoned call may still finish in the background.
         inner = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        future = inner.submit(run_one, case, rep, db_path, judge_client)
+        future = inner.submit(run_one, case, rep, source_for(case, data)[0], judge_client)
         try:
             row, trace = future.result(timeout=timeout_s)
         except concurrent.futures.TimeoutError:
@@ -440,8 +428,17 @@ def run_eval(
                 f.write(json.dumps({"prompt_id": case["id"], "rep": rep, **failure}) + "\n")
         print(f"  ERROR {case['id']} (rep {rep}): {failure['class']}: {failure['error'][:120]}")
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        list(pool.map(attempt, todo))
+    for (db_path, notes_path), group in groups.items():
+        todo = [(c, r) for c in group for r in range(reps) if (c["id"], r) not in done]
+        print(
+            f"{len(group)} cases x {reps} reps on {db_path.parent.name}: "
+            f"{len(todo)} to run, {len(group) * reps - len(todo)} already done"
+        )
+        # The coach under test reads the warehouse and notes through these.
+        coach_module.DB_PATH = db_path
+        coach_module.NOTES_PATH = notes_path
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(attempt, todo))
 
     if halted.is_set():
         print(
@@ -466,7 +463,6 @@ def regrade(variant: str = "baseline", data: str = "snapshot", workers: int = 4)
               "Review the change, then approve it yourself with:\n"
               "    python -m tip eval --approve-harness")
         return 2
-    db_path = (latest_snapshot() / "warehouse.duckdb") if data == "snapshot" else DB_PATH
     cases = {c["id"]: c for c in load_cases()}
     variant_dir = flow_dir / variant
     results_path = variant_dir / "results.jsonl"
@@ -476,7 +472,7 @@ def regrade(variant: str = "baseline", data: str = "snapshot", workers: int = 4)
     def regrade_row(row: dict) -> dict:
         case = cases[row["prompt_id"]]
         answer = row["meta"]["answer"]
-        truth = resolve(case, db_path)
+        truth = resolve(case, source_for(case, data)[0])
         previous = row["grade"]["correct"]
         if case["grader"] == "numbers":
             correct, explanation = grade_numbers(answer, truth["expected"])

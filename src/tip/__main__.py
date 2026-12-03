@@ -86,11 +86,7 @@ def _eval(args) -> int:
         print(f"Snapshot saved: {evaluate.take_snapshot()}")
         return 0
     if args.review:
-        if args.data == "snapshot":
-            db = evaluate.latest_snapshot() / "warehouse.duckdb"
-        else:
-            db = evaluate.DB_PATH
-        print(f"Review sheet: {evaluate.write_review(db, flow / 'cases-review.md')}")
+        print(f"Review sheet: {evaluate.write_review(flow / 'cases-review.md', args.data)}")
         return 0
     if args.approve_harness:
         print(f"Harness approved ({eval_run.approve_harness(flow)[:12]}).")
