@@ -14,7 +14,7 @@ DuckDB, and answers the daily question: *should I train today, and how hard?*
 | 1 | Ingestion: raw Garmin JSON landed on disk | Working |
 | 2 | Data model: staging views and core tables in DuckDB | Working (activities, daily wellness) |
 | 3 | Analytics: training load, fitness/fatigue/form, intensity split, readiness, plan vs actual, race-day projection | Working |
-| 4 | LLM coach with tool calls into the warehouse, plus an eval set | Working: 100% on 37 questions (version 4) |
+| 4 | LLM coach with tool calls into the warehouse, plus an eval set | Working: 100% on 45 questions (version 5) |
 | 5 | Web app on Fly.io: API, phone page, Google sign-in, in-app sync | Live; deploy steps in [`deploy/`](deploy/README.md) |
 | 6 | Weight, weigh-in reminders, and daily calorie and macro targets from training load | Working |
 
@@ -149,13 +149,17 @@ phone (`sql/35_nutrition.sql`, `web/push.py`).
 
 ## Evaluating the coach
 
-The coach is scored on 37 questions in [`evals/coach_cases.toml`](evals/coach_cases.toml):
-22 facts (history and the plan ahead), 10 training decisions and 5 guardrails
-(missing data, a medical red flag, a request to delete data).
+The coach is scored on 45 questions in [`evals/coach_cases.toml`](evals/coach_cases.toml):
+22 facts (history and the plan ahead), 10 training decisions, 6 on weight and
+fuelling, and 7 guardrails (missing data, a medical red flag, a request to
+delete data, a crash diet, a binge-and-restrict pattern).
 
 - **No hand-typed answers.** Each case carries reference SQL, and the
   expected answer is computed from the warehouse the eval runs against. The
   same cases work on a frozen snapshot (comparable scores) or on live data.
+- **Each case is pinned to its snapshot.** Cases that need newer tables run
+  on a newer snapshot; older cases never move, so adding data for new cases
+  cannot change what an earlier score was earned on. A test guards this.
 - **Two graders.** Code checks that every expected number or date appears in
   the answer. A second model (Claude Sonnet 5.5, not the coach's model) grades
   decisions and guardrails against a written checklist, with the reference
@@ -184,7 +188,12 @@ graded by the final grader. Word counts are medians.
 | 1 | Basketball on green days only | 100% | 155 | 300 | $0.041 |
 | 2 | Short answers in a fixed shape; HRV judged against Garmin's band | 95% | 58 | 193 | $0.035 |
 | 3 | Counts must be queried; dates on old figures; decision cap | 97% | 53 | 178 | $0.038 |
-| **4** | **Streaks computed in the warehouse** | **100%** | **52** | **171** | **$0.039** |
+| 4 | Streaks computed in the warehouse | 100% | 52 | 171 | $0.039 |
+| **5** | **Weight and fuelling rules added (each question asked once)** | **100%** | **56** | **176** | **$0.054** |
+
+The 8 weight and fuelling cases need tables the 2026-11-30 snapshot predates,
+so they run on frozen data of 2026-12-03: 16 of 16 answers correct, median
+195 words, $0.075 per answer.
 
 What each round taught:
 
@@ -201,6 +210,14 @@ What each round taught:
   the window's start as the streak's start. Version 4 computes
   `signal_streak_days` in SQL, and all 10 of its "Nth day in a row" claims
   are right.
+- **Adding the fuelling rules cost nothing elsewhere.** Version 5 kept all
+  37 earlier cases, with answers about 4 words longer. On the new cases the
+  coach was not fooled by the goal-pace projection and said plainly the
+  targets miss the goal weight.
+- **A judge needs the facts the answer will use.** One fuelling answer was
+  failed for a true 7-day amber streak because the judge was shown only 7
+  days, and for doubting under-fuelling when the data (no deficit yet,
+  weight rising) supported doubting it. The case was fixed, not the coach.
 - **The eval needed fixing as often as the coach.** Building and running it
   turned up a harness bug (two concurrent connections with different
   settings), a judge doing its own arithmetic wrongly, a judge deciding
