@@ -19,7 +19,9 @@ import duckdb
 
 from tip.config import DB_PATH, RAW_DIR, SEEDS_DIR, SQL_DIR
 
-RAW_ENDPOINTS = ["activities", "stats", "sleep", "hrv", "weight", "lactate_threshold"]
+RAW_ENDPOINTS = [
+    "activities", "stats", "sleep", "hrv", "weight", "lactate_threshold", "heart_rate", "hr_zones",
+]
 
 ENVELOPE_COLUMNS = """{
     source: 'VARCHAR',

@@ -7,7 +7,8 @@
 --
 -- One hour at lactate threshold scores 100. Heart rate is used because it is
 -- the only intensity signal present on every session; most rides here are on
--- gym bikes with no power meter.
+-- gym bikes with no power meter. A workout file without heart rate gets it
+-- from the watch's all-day log (see watch_hr_for_activities).
 --
 -- Known limits: one threshold for all sports (bike and swim HR run lower, so
 -- their load is understated), lifting is understated because its stress is
@@ -18,11 +19,15 @@ select
     a.*,
     t.resting_hr                                                as threshold_resting_hr,
     t.lthr,
-    round(greatest(a.avg_hr - t.resting_hr, 0)
-          / (t.lthr - t.resting_hr), 3)                         as intensity_factor,
-    round(a.duration_min / 60
-          * power(greatest(a.avg_hr - t.resting_hr, 0)
-                  / (t.lthr - t.resting_hr), 2) * 100, 1)       as load
+    -- No heart rate means no load, not zero load. (greatest() skips nulls,
+    -- so without the case it would score a missing heart rate as rest.)
+    case when a.avg_hr is not null then
+        round(greatest(a.avg_hr - t.resting_hr, 0)
+              / (t.lthr - t.resting_hr), 3) end                 as intensity_factor,
+    case when a.avg_hr is not null then
+        round(a.duration_min / 60
+              * power(greatest(a.avg_hr - t.resting_hr, 0)
+                      / (t.lthr - t.resting_hr), 2) * 100, 1) end as load
 from activities a
 asof left join athlete_thresholds t on a.date >= t.valid_from;
 

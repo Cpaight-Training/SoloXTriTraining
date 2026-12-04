@@ -63,12 +63,29 @@ def _is_complete(endpoint: str, key: str) -> bool:
         return False
 
 
-def extract_activities(api: Garmin, start: date, end: date) -> int:
+def extract_activities(api: Garmin, start: date, end: date) -> list[dict]:
     """One file per activity, keyed by Garmin's activityId."""
     activities = api.get_activities_by_date(start.isoformat(), end.isoformat())
     for a in activities:
         _write("activities", str(a["activityId"]), a, complete=True)
-    return len(activities)
+    return activities
+
+
+def extract_heart_rate_gaps(api: Garmin, activities: list[dict]) -> int:
+    """The watch's all-day heart rate, for days with a workout that arrived
+    without heart rate (a Zwift ride that never received the watch's
+    broadcast, for example). One file per day; only those days are fetched."""
+    today = date.today()
+    days = sorted({a["startTimeLocal"][:10] for a in activities
+                   if not a.get("averageHR") and a.get("startTimeLocal")})
+    n = 0
+    for key in days:
+        if _is_complete("heart_rate", key):
+            continue
+        _write("heart_rate", key, api.get_heart_rates(key), complete=date.fromisoformat(key) < today)
+        n += 1
+        time.sleep(POLITE_DELAY_S)
+    return n
 
 
 def extract_wellness(api: Garmin, start: date, end: date) -> dict:
@@ -110,11 +127,18 @@ def extract_weight(api: Garmin, start: date, end: date) -> int:
 
 
 def extract_thresholds(api: Garmin) -> None:
-    """Snapshot Garmin's auto-detected lactate threshold, keyed by today."""
+    """Snapshot Garmin's auto-detected lactate threshold and the athlete's
+    heart-rate zones, keyed by today."""
     _write(
         "lactate_threshold",
         date.today().isoformat(),
         api.get_lactate_threshold(),
+        complete=True,
+    )
+    _write(
+        "hr_zones",
+        date.today().isoformat(),
+        api.connectapi("/biometric-service/heartRateZones"),
         complete=True,
     )
 
@@ -125,8 +149,14 @@ def run(days: int) -> None:
     api = connect()
     print(f"Extracting {start} .. {end}")
 
-    n = extract_activities(api, start, end)
-    print(f"  activities: {n} landed")
+    activities = extract_activities(api, start, end)
+    print(f"  activities: {len(activities)} landed")
+
+    try:
+        n = extract_heart_rate_gaps(api, activities)
+        print(f"  heart rate: {n} days of all-day heart rate landed for workouts without it")
+    except Exception as exc:
+        print(f"  ! all-day heart rate unavailable: {exc}")
 
     c = extract_wellness(api, start, end)
     print(

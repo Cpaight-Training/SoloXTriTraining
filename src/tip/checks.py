@@ -34,7 +34,9 @@ CHECKS = {
     "every activity type is mapped to a discipline": """
         select garmin_type from unmapped_types
     """,
-    "every activity has a load": """
+    # Load comes from heart rate: recorded, or from the watch's all-day log
+    # when the file has none. A workout here had neither.
+    "every activity has a load (heart rate recorded or from the watch log)": """
         select activity_id from activity_load where load is null
     """,
     "fitness_daily has one row per day per scope": """

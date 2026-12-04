@@ -266,3 +266,91 @@ def test_streaks_count_consecutive_days_with_the_same_value(warehouse):
         ("green", 1, 1),
         ("red", 1, 1),
     ]
+
+
+def land_ride_without_hr(raw_dir, activity_id, day, minutes=60):
+    """A Zwift ride whose file has no heart rate: Zwift reports 0 bpm and 0 s in every zone."""
+    land(raw_dir, "activities", str(activity_id), {
+        "activityId": activity_id,
+        "startTimeLocal": f"{day} 07:00:00",
+        "startTimeGMT": f"{day} 13:00:00",
+        "activityType": {"typeKey": "running"},
+        "duration": minutes * 60.0,
+        "averageHR": 0.0, "maxHR": 0.0,
+        "hrTimeInZone_1": 0.0, "hrTimeInZone_2": 0.0, "hrTimeInZone_3": 0.0,
+        "avgPower": 140.0,
+    })
+
+
+def land_watch_log(raw_dir, day, during):
+    """The watch's all-day log: a sample every 2 minutes from 12:00 to 15:00 UTC,
+    `during(minute)` bpm inside the 13:00-14:00 ride and 60 bpm outside it."""
+    from datetime import datetime, timezone
+    base = datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)
+    values = []
+    for m in range(0, 181, 2):
+        bpm = during(m - 60) if 60 <= m <= 120 else 60
+        values.append([int((base + timedelta(minutes=m)).timestamp() * 1000), bpm])
+    land(raw_dir, "heart_rate", day.isoformat(), {"heartRateValues": values})
+    land(raw_dir, "hr_zones", day.isoformat(), [{
+        "sport": "DEFAULT", "zone1Floor": 100, "zone2Floor": 120, "zone3Floor": 140,
+        "zone4Floor": 150, "zone5Floor": 170,
+    }])
+
+
+def test_missing_ride_heart_rate_comes_from_the_watch_log(warehouse):
+    raw_dir, db_path = warehouse
+    land_ride_without_hr(raw_dir, 1, START)
+    # first half of the ride at 130 (zone 2), second half at 145 (zone 3)
+    land_watch_log(raw_dir, START, lambda minute: 130 if minute < 30 else 145)
+    load.run()
+    [(avg_hr, max_hr, source, z2, z3, load_)] = query(
+        db_path, "select avg_hr, max_hr, hr_source, z2_min, z3_min, load from activity_load")
+    assert source == "watch_all_day"
+    assert max_hr == 145
+    assert 130 < avg_hr < 145
+    assert z2 + z3 == 60 and 25 <= z2 <= 30
+    assert load_ == round(((avg_hr - 40) / 120) ** 2 * 100, 1)
+
+
+def test_a_ride_with_no_heart_rate_anywhere_is_missing_not_zero(warehouse):
+    raw_dir, db_path = warehouse
+    land_ride_without_hr(raw_dir, 1, START)
+    land_run(raw_dir, 2, START + timedelta(days=1))  # so the warehouse has a recorded workout too
+    load.run()
+    [(avg_hr, source, load_)] = query(
+        db_path, "select avg_hr, hr_source, load from activity_load where activity_id = 1")
+    assert (avg_hr, source, load_) == (None, None, None)
+    assert not checks.run()  # flagged, not silently scored as zero
+
+
+def test_a_few_watch_samples_cannot_stand_in_for_a_ride(warehouse):
+    raw_dir, db_path = warehouse
+    land_ride_without_hr(raw_dir, 1, START)
+    # only the first 10 minutes of the ride have readings
+    land_watch_log(raw_dir, START, lambda minute: 130 if minute <= 10 else None)
+    load.run()
+    assert query(db_path, "select hr_source from activity_load") == [(None,)]
+
+
+def test_extract_fetches_the_watch_log_only_for_workouts_without_hr(tmp_path, monkeypatch):
+    from tip import extract
+
+    monkeypatch.setattr(extract, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(extract, "POLITE_DELAY_S", 0)
+    asked = []
+
+    class FakeGarmin:
+        def get_heart_rates(self, day):
+            asked.append(day)
+            return {"heartRateValues": []}
+
+    activities = [
+        {"activityId": 1, "startTimeLocal": "2026-01-01 07:00:00", "averageHR": 140.0},
+        {"activityId": 2, "startTimeLocal": "2026-01-02 07:00:00", "averageHR": 0.0},
+        {"activityId": 3, "startTimeLocal": "2026-01-03 07:00:00"},
+    ]
+    assert extract.extract_heart_rate_gaps(FakeGarmin(), activities) == 2
+    assert asked == ["2026-01-02", "2026-01-03"]
+    # past days are complete and not fetched again
+    assert extract.extract_heart_rate_gaps(FakeGarmin(), activities) == 0

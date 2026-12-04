@@ -55,6 +55,13 @@ flowchart LR
   signal present on every session. The cost: one threshold for all sports
   understates bike and swim load, and lifting is understated because its
   stress is not cardiovascular.
+- **A missing heart rate is filled from the watch, never scored as zero.**
+  Zwift rides that miss the watch's heart-rate broadcast arrive with 0 bpm,
+  which scored two real rides as rest. Those workouts now take heart rate and
+  zone minutes from the watch's all-day log over the ride's time window
+  (fetched only for those days). On rides with both, the log's average
+  matched the recording to within 2 bpm. A workout with neither stays
+  unscored and fails a data check.
 - **Thresholds are reviewed, not auto-applied.** The model reads threshold HR
   from a versioned seed file. Garmin's own estimate is snapshotted on every
   sync and a check fails if the two drift more than 3 bpm apart.

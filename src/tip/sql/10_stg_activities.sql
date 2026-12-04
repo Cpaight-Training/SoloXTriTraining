@@ -10,8 +10,10 @@ select
     try_cast(payload ->> '$.movingDuration' as double)          as moving_duration_s,
     try_cast(payload ->> '$.distance' as double)                as distance_m,
     try_cast(payload ->> '$.elevationGain' as double)           as elev_gain_m,
-    try_cast(payload ->> '$.averageHR' as double)               as avg_hr,
-    try_cast(payload ->> '$.maxHR' as double)                   as max_hr,
+    -- A file recorded without heart rate (a Zwift ride that never received
+    -- the watch's broadcast) reports 0 bpm: that is missing, not zero.
+    nullif(try_cast(payload ->> '$.averageHR' as double), 0)    as avg_hr,
+    nullif(try_cast(payload ->> '$.maxHR' as double), 0)        as max_hr,
     try_cast(payload ->> '$.avgPower' as double)                as avg_power_w,
     try_cast(payload ->> '$.normPower' as double)               as norm_power_w,
     try_cast(payload ->> '$.averageRunningCadenceInStepsPerMinute' as double)

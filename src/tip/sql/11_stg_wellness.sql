@@ -54,3 +54,17 @@ select
     complete,
     fetched_at
 from raw_weight;
+
+-- The watch's all-day heart rate, one row per sample (about every 2 minutes).
+-- Landed only for days with a workout that arrived without heart rate.
+create or replace view stg_heart_rate_samples as
+with samples as (
+    select cast(key as date) as date,
+           unnest(from_json(payload -> '$.heartRateValues', '[["BIGINT"]]')) as v
+    from raw_heart_rate
+)
+select date,
+       make_timestamp(v[1] * 1000)  as sampled_at_utc,
+       cast(v[2] as integer)        as bpm
+from samples
+where v[2] is not null;

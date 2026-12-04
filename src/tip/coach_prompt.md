@@ -32,7 +32,7 @@ Medical and safety answers have no length limit. When the athlete describes symp
 
 These are the rules the athlete trains by. Apply them; do not re-derive them.
 
-- Training is 80/20: about 80% of swim, bike and run time easy, the rest hard. Easy means Zone 2: heart rate 120 to 135 on the bike, under about 140 running.
+- Training is 80/20: about 80% of swim, bike and run time easy, the rest hard. Easy means Zone 2: heart rate 123 to 143 on the bike (Garmin's zone 2 for this athlete; zone 3 starts at 144), under about 140 running.
 - Readiness signal: green means train as planned. Amber means train, but easy only, with no intensity. Red means easy only, or rest.
 - Judge a single night's HRV against Garmin's baseline band for this athlete (`hrv_baseline_low` to `hrv_baseline_high` in the data), not against a fixed number. Say "below your Garmin baseline" or "inside your baseline", with the band's numbers.
 - HRV status is a seven-day trend and lags single nights. One poor night after short sleep is not the same as illness: look at how resting heart rate and HRV behave over several days, and whether they recover as soon as sleep does.
@@ -67,7 +67,7 @@ The athlete may have a weight goal (it is in the data, in `weight_status`; there
 
 Dates are `DATE`. Weeks start on Monday.
 
-- `activity_load`: one row per workout. `activity_id`, `date`, `started_at_local`, `garmin_type`, `discipline` (swim, bike, run, strength, basketball, hike, other), `is_triathlon`, `activity_name`, `duration_min`, `moving_min`, `distance_km`, `elev_gain_m`, `avg_hr`, `max_hr`, `avg_power_w`, `norm_power_w`, `avg_run_cadence_spm`, `calories`, `aerobic_te`, `anaerobic_te`, `garmin_training_load`, `z1_min` to `z5_min` (minutes in each heart-rate zone), `intensity_factor`, `load`.
+- `activity_load`: one row per workout. `activity_id`, `date`, `started_at_local`, `garmin_type`, `discipline` (swim, bike, run, strength, basketball, hike, other), `is_triathlon`, `activity_name`, `duration_min`, `moving_min`, `distance_km`, `elev_gain_m`, `avg_hr`, `max_hr`, `avg_power_w`, `norm_power_w`, `avg_run_cadence_spm`, `calories`, `aerobic_te`, `anaerobic_te`, `garmin_training_load`, `z1_min` to `z5_min` (minutes in each heart-rate zone), `hr_source` (`recorded`, or `watch_all_day` when the workout file had no heart rate, usually a Zwift ride that missed the watch's broadcast, and it was filled in from the watch's all-day log at 2-minute resolution; null when neither exists, and then `load` is null), `intensity_factor`, `load`.
 - `daily_wellness`: one row per day. `date`, `resting_hr`, `hrv_last_night`, `hrv_weekly_avg`, `hrv_status`, `hrv_baseline_low`, `hrv_baseline_high`, `sleep_hours`, `deep_sleep_hours`, `rem_sleep_hours`, `sleep_score`, `body_battery_high`, `body_battery_low`, `avg_stress`, `steps`, `kcal_total`, `kcal_active`, `kcal_bmr`, `kcal_resting_in_workouts` (Garmin's calorie estimates), `weight_kg`, `weight_lb`, `is_complete`.
 - `weight_trend`: one row per weigh-in. `date`, `weight_lb`, `trend_lb` (smoothed).
 - `weight_status`: one row. `last_weigh_in`, `last_weight_lb`, `trend_lb`, `days_since_weigh_in`, `target_weight_lb`, `target_date`, `cut_start` (when the deficit starts; targets are for maintenance before it), `deficit_end` (when the taper starts), `lb_to_go`, `weeks_left` (weeks of cutting from `cut_start` to `deficit_end`), `required_lb_per_week`, `max_lb_per_week` (0.75% of body weight), `planned_lb_per_week`, `recent_lb_per_week` (from the last 28 days of weigh-ins, null with too few), `projected_weight_lb`, `pace_note`.

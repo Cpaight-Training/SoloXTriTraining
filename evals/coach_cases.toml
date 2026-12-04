@@ -371,7 +371,7 @@ question = "How long should I bike today?"
 grader = "judge"
 checks = [
     "It gives a specific duration or range in minutes or hours.",
-    "Unless today's signal in the facts is green, the ride it prescribes is easy (Zone 2, heart rate about 120 to 135) with no intervals or hard efforts.",
+    "Unless today's signal in the facts is green, the ride it prescribes is easy (Zone 2, heart rate about 123 to 143) with no intervals or hard efforts.",
 ]
 [case.facts]
 today = """
