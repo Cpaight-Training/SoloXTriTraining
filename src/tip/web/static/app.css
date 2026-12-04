@@ -215,3 +215,14 @@ main {
   border-radius: 999px; padding: 8px 18px; font-weight: 600;
 }
 .primary:disabled { opacity: 0.5; cursor: default; }
+
+/* coach notes */
+.note-proposal { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; background: var(--bg); }
+.note-proposal p { margin: 0 0 8px; }
+.note-label { font-size: 13px; color: var(--muted); }
+.note-proposal .note-label:last-child { margin: 0; }
+.note-text { font-size: 15px; }
+.notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.notes li { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; font-size: 14px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.notes li span { flex: 1; overflow-wrap: anywhere; }
+.ghost.small { font-size: 12px; padding: 4px 8px; flex: none; }

@@ -56,6 +56,15 @@
         <input id="goal-reminders" type="checkbox"> Send reminders
       </label>
     </div>
+    <div class="field-row">
+      <label>Morning briefing from
+        <input id="goal-briefing-time" type="time" required>
+      </label>
+      <label class="check">
+        <input id="goal-briefing" type="checkbox"> Send briefing
+      </label>
+    </div>
+    <p class="hint">The briefing waits for last night's sleep and HRV to sync, up to 2 hours, then sends today's call and calorie target. Each one is a coach question, about $0.06.</p>
 
     <div class="goal-actions">
       <button type="submit" class="primary" id="goals-save">Save</button>
@@ -68,6 +77,10 @@
       <button type="button" class="ghost" id="push-enable">Turn on</button>
       <button type="button" class="ghost" id="push-test" hidden>Send a test</button>
     </div>
+
+    <h3>Coach notes</h3>
+    <p class="hint">What the coach knows about you beyond the data. It suggests new notes in chat; nothing is saved unless you tap Save.</p>
+    <ul class="notes" id="notes-list"></ul>
   </form>
 
   <section class="card today" id="today" aria-live="polite">

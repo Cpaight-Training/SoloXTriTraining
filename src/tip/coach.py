@@ -1,10 +1,12 @@
 """The coach: Claude answering from the warehouse through tool calls.
 
-The model never sees the data up front. It is given two tools and a
+The model never sees the data up front. It is given tools and a
 description of the warehouse, and has to query for every number it uses:
 
-    get_status   the current snapshot, for "should I train today" questions
-    run_sql      one read-only SELECT, for everything else
+    get_status    the current snapshot, for "should I train today" questions
+    run_sql       one read-only SELECT, for everything else
+    propose_note  suggest a line for the athlete's notes; it is saved only
+                  if the athlete confirms (see tip.notes)
 
 Requires the ANTHROPIC_API_KEY environment variable.
 """
@@ -183,6 +185,37 @@ def run_sql(query: str) -> str:
 TOOLS = [get_status, run_sql]
 
 
+def note_tool(proposals: list[str]):
+    """A propose_note tool that collects proposals into `proposals`. It never
+    writes anything: the athlete saves a note, or not, after the answer."""
+
+    @beta_tool
+    def propose_note(note: str) -> str:
+        """Suggest a note for the athlete's coach notes. The note is NOT saved:
+        the athlete sees it under your answer and decides whether to save it.
+
+        Use it when the athlete tells you something lasting that should change
+        future advice and that the data cannot show: an injury or illness, life
+        stress, alcohol or sleep problems, travel, a schedule or equipment
+        change. Not for anything already in the data or the notes, and at most
+        once per answer.
+
+        Args:
+            note: One plain sentence, under 300 characters, with dates
+                (for example "Late Nov 2026: poor sleep and drinking from
+                stress outside training; amber Nov 26 to Dec 2 came from that").
+        """
+        from tip import notes
+
+        try:
+            proposals.append(notes.clean(note))
+        except notes.NoteError as exc:
+            return f"Not proposed: {exc}"
+        return "Shown to the athlete with a Save button. It is not saved unless they tap it; do not say it is saved."
+
+    return propose_note
+
+
 # ---------- conversation ----------
 
 
@@ -198,6 +231,7 @@ class Reply:
     model: str | None = None        # as reported by the API, not as requested
     latency_s: float = 0.0
     transcript: list[dict] = field(default_factory=list)  # this question's turns
+    proposed_notes: list[str] = field(default_factory=list)  # for the athlete to confirm
 
     @property
     def cost_usd(self) -> float:
@@ -216,16 +250,19 @@ class Coach:
         self.client = client or anthropic.Anthropic()
         self.system = system_prompt()
         self.messages: list[dict] = []
+        self._proposals: list[str] = []
+        self.tools = [*TOOLS, note_tool(self._proposals)]
 
     def ask(self, question: str, on_step: Callable[[str, dict], None] | None = None) -> Reply:
         """Answer one question. on_step(tool_name, tool_input) is called as
         each lookup starts, so a caller can show progress."""
         self.messages.append({"role": "user", "content": question})
+        self._proposals.clear()
         runner = self.client.beta.messages.tool_runner(
             model=MODEL,
             max_tokens=MAX_TOKENS,
             system=self.system,
-            tools=TOOLS,
+            tools=self.tools,
             messages=list(self.messages),  # the runner appends to its own copy
             max_iterations=MAX_TOOL_ROUNDS,
             output_config={"effort": "medium"},
@@ -261,6 +298,7 @@ class Coach:
                 history.append(tool_results)
 
         self.messages.extend(history)
+        reply.proposed_notes = list(self._proposals)
         reply.latency_s = round(time.monotonic() - started, 2)
         reply.transcript = [{"role": "user", "content": question}, *history]
         if last is None:

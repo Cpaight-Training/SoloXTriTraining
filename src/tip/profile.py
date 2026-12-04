@@ -11,6 +11,8 @@ and the nutrition targets aim for maintenance instead of a deficit.
     weigh_in_days      0 = Monday ... 6 = Sunday
     reminder_time      "HH:MM", local time, for the weigh-in reminder
     reminders          send weigh-in reminders to subscribed phones
+    briefing_time      "HH:MM", earliest time for the morning briefing
+    briefing           send the morning briefing to subscribed phones
 """
 
 import json
@@ -37,6 +39,8 @@ class Profile:
     weigh_in_days: list[int] = field(default_factory=lambda: [0, 2, 4])
     reminder_time: str = "07:00"
     reminders: bool = True
+    briefing_time: str = "06:30"
+    briefing: bool = True
 
     def to_json(self) -> dict:
         data = asdict(self)
@@ -78,17 +82,18 @@ def validate(data: dict) -> Profile:
             raise ProfileError("Weigh-in days must be numbers from 0 (Monday) to 6 (Sunday).")
         profile.weigh_in_days = sorted(set(days))
 
-    if "reminder_time" in data:
-        t = str(data["reminder_time"])
-        m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", t)
-        if not m:
-            raise ProfileError("Reminder time must look like 07:00.")
-        profile.reminder_time = f"{int(m.group(1)):02d}:{m.group(2)}"
+    for name, label in (("reminder_time", "Reminder time"), ("briefing_time", "Briefing time")):
+        if name in data:
+            m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(data[name]))
+            if not m:
+                raise ProfileError(f"{label} must look like 07:00.")
+            setattr(profile, name, f"{int(m.group(1)):02d}:{m.group(2)}")
 
-    if "reminders" in data:
-        if not isinstance(data["reminders"], bool):
-            raise ProfileError("Reminders must be true or false.")
-        profile.reminders = data["reminders"]
+    for name, label in (("reminders", "Reminders"), ("briefing", "Briefing")):
+        if name in data:
+            if not isinstance(data[name], bool):
+                raise ProfileError(f"{label} must be true or false.")
+            setattr(profile, name, data[name])
     return profile
 
 

@@ -1,4 +1,5 @@
-"""Phone notifications (Web Push) and the weigh-in reminder.
+"""Phone notifications (Web Push): the weigh-in reminder, the morning
+briefing, and a heads-up when a workout arrives without heart rate.
 
 The app signs its notifications with its own key pair (VAPID). The private
 key is generated on first use and kept on the data volume, readable only by
@@ -15,6 +16,7 @@ import base64
 import json
 import logging
 import os
+import re
 import threading
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlparse
@@ -47,6 +49,32 @@ PUSH_HOST_SUFFIXES = (
 # A reminder is sent in the first hours after the set time, not late at
 # night if the server was down at the right moment.
 REMINDER_WINDOW = timedelta(hours=3)
+
+# The briefing waits for last night's sleep and HRV to reach Garmin (they
+# arrive when the watch syncs with the phone), checking Garmin at most every
+# BRIEFING_SYNC_EVERY, then goes out without them after BRIEFING_WAIT.
+BRIEFING_WAIT = timedelta(hours=2)
+BRIEFING_WINDOW = timedelta(hours=4)
+BRIEFING_SYNC_EVERY = timedelta(minutes=20)
+BRIEFING_MAX_CHARS = 240
+BRIEFING_QUESTION = (
+    "This is the morning briefing, shown as a phone notification. Answer in plain "
+    "text with no Markdown, in at most two short sentences and 200 characters: "
+    "today's call (what session, how long, how hard) and today's calorie target. "
+    "If last night's sleep and HRV have not synced yet, say so first. "
+    "Do not propose notes."
+)
+BRIEFING_TITLES = {
+    "green": "Green: train as planned",
+    "amber": "Amber: easy only today",
+    "red": "Red: easy or rest today",
+}
+
+# Workouts without heart rate are reported once, for the last two days. One
+# with no heart rate anywhere is reported only once the watch log has had
+# time to arrive, so a ride that just finished is not reported too early.
+ALERT_DAYS = 2
+NO_HR_GRACE = timedelta(hours=2)
 
 _lock = threading.Lock()
 
@@ -215,13 +243,161 @@ def check_reminder(subject: str, sync_first) -> bool:
     return sent > 0
 
 
+# ---------- the morning briefing ----------
+
+
+def briefing_due(now: datetime, p: profile_mod.Profile, last_sent: date | None) -> bool:
+    """Whether the briefing's window is open at `now` and it has not gone out today."""
+    if not p.briefing or last_sent == now.date():
+        return False
+    hour, minute = map(int, p.briefing_time.split(":"))
+    start = datetime.combine(now.date(), time(hour, minute))
+    return start <= now < start + BRIEFING_WINDOW
+
+
+def _today(today: date) -> dict | None:
+    """Today's readiness and fuel targets, or None before today's data exists."""
+    if not config.DB_PATH.exists():
+        return None
+    with connect_read_only(config.DB_PATH) as con:
+        row = con.execute(
+            "select r.signal, r.reasons, "
+            "(r.hrv_last_night is not null or r.sleep_hours is not null) as night_synced, "
+            "n.target_kcal, n.protein_g, n.carbs_g, n.fat_g "
+            "from readiness_daily r left join nutrition_daily n on n.date = r.date "
+            "where r.date = ?",
+            [today],
+        ).fetchone()
+    if row is None:
+        return None
+    keys = ["signal", "reasons", "night_synced", "target_kcal", "protein_g", "carbs_g", "fat_g"]
+    return dict(zip(keys, row))
+
+
+def plain_text(text: str, limit: int = BRIEFING_MAX_CHARS) -> str:
+    """A coach answer as notification text: no Markdown, one paragraph, short."""
+    text = re.sub(r"[*_`#>|]", "", text)
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1].rsplit(" ", 1)[0]
+    return cut.rstrip(",;:") + "…"
+
+
+def _fallback_briefing(t: dict | None) -> str:
+    """The briefing without the coach, if the coach cannot answer."""
+    if not t:
+        return "Today's data hasn't arrived from Garmin yet. Open the app for the latest."
+    parts = []
+    if t.get("reasons") and t.get("signal") != "green":
+        parts.append(f"{t['reasons']}.")
+    if t.get("target_kcal"):
+        parts.append(
+            f"Eat {t['target_kcal']:,.0f} kcal: {t['protein_g']:.0f} g protein, "
+            f"{t['carbs_g']:.0f} g carbs, {t['fat_g']:.0f} g fat."
+        )
+    if not t.get("night_synced"):
+        parts.append("Last night's sleep and HRV haven't synced yet.")
+    return " ".join(parts) or "Open the app for today's plan."
+
+
+def _ask_coach(question: str) -> str:
+    from tip.coach import Coach
+
+    return Coach().ask(question).text
+
+
+def check_briefing(subject: str, sync_first, ask=_ask_coach, now: datetime | None = None) -> bool:
+    """Send the morning briefing if it is due. True if one went out."""
+    now = now or datetime.now()
+    p = profile_mod.load()
+    state = _read_json(STATE_PATH, {})
+    last_sent = date.fromisoformat(state["last_briefing"]) if state.get("last_briefing") else None
+    if not briefing_due(now, p, last_sent) or not subscriptions():
+        return False
+
+    hour, minute = map(int, p.briefing_time.split(":"))
+    start = datetime.combine(now.date(), time(hour, minute))
+    t = _today(now.date())
+    if not (t and t["night_synced"]) and now < start + BRIEFING_WAIT:
+        synced_at = state.get("briefing_sync_at")
+        if synced_at and now - datetime.fromisoformat(synced_at) < BRIEFING_SYNC_EVERY:
+            return False
+        _write_json(STATE_PATH, {**state, "briefing_sync_at": now.isoformat(timespec="seconds")})
+        state = _read_json(STATE_PATH, {})
+        sync_first()
+        t = _today(now.date())
+        if not (t and t["night_synced"]):
+            return False
+
+    # Marked first, so a slow or failing coach can never send it twice.
+    _write_json(STATE_PATH, {**state, "last_briefing": now.date().isoformat()})
+    try:
+        body = plain_text(ask(BRIEFING_QUESTION)) or _fallback_briefing(t)
+    except Exception:
+        log.exception("briefing: the coach could not answer; sending the plain version")
+        body = _fallback_briefing(t)
+    title = BRIEFING_TITLES.get((t or {}).get("signal"), "Today's briefing")
+    sent = send(title, body, subject)
+    log.info("morning briefing sent to %d phone(s)", sent)
+    return sent > 0
+
+
+# ---------- workouts without heart rate ----------
+
+
+def check_workout_alerts(subject: str, now: datetime | None = None) -> int:
+    """Report each recent workout that arrived without heart rate, once.
+    Returns how many were reported."""
+    now = now or datetime.now()
+    if not config.DB_PATH.exists():
+        return 0
+    with connect_read_only(config.DB_PATH) as con:
+        rows = con.execute(
+            "select activity_id, date, activity_name, hr_source, avg_hr, "
+            "started_at_local + to_seconds(cast(duration_min * 60 as bigint)) as ended_at "
+            "from activity_load "
+            "where date >= ? and hr_source is distinct from 'recorded' order by started_at_local",
+            [now.date() - timedelta(days=ALERT_DAYS)],
+        ).fetchall()
+    state = _read_json(STATE_PATH, {})
+    seen = state.get("alerted_activities")
+    if seen is None:
+        # First run: what is already there is old news.
+        _write_json(STATE_PATH, {**state, "alerted_activities": [r[0] for r in rows]})
+        return 0
+    new = [r for r in rows if r[0] not in seen
+           and (r[3] == "watch_all_day" or (r[5] and now - r[5] >= NO_HR_GRACE))]
+    if not new:
+        return 0
+    for activity_id, day, name, source, avg_hr, _ended in new:
+        what = f"{(name or 'A workout')[:60]} ({day:%b} {day.day})"
+        if source == "watch_all_day":
+            body = (f"{what} arrived without heart rate, so it was filled in from your watch's "
+                    f"all-day log (avg {avg_hr:.0f} bpm). If it was a Zwift ride, check Zwift is "
+                    "paired to your heart rate.")
+        else:
+            body = (f"{what} has no heart rate, and your watch has no readings for it, "
+                    "so it isn't counted in your training load.")
+        if subscriptions():
+            send("Workout without heart rate", body, subject)
+        seen.append(activity_id)
+    _write_json(STATE_PATH, {**_read_json(STATE_PATH, {}), "alerted_activities": seen[-100:]})
+    return len(new)
+
+
 def start(subject: str, sync_first, stop: threading.Event, every_minutes: int = 5) -> threading.Thread:
     def loop() -> None:
         while not stop.wait(every_minutes * 60):
-            try:
-                check_reminder(subject, sync_first)
-            except Exception:
-                log.exception("reminder check failed")
+            for name, check in (
+                ("reminder", lambda: check_reminder(subject, sync_first)),
+                ("briefing", lambda: check_briefing(subject, sync_first)),
+                ("workout alert", lambda: check_workout_alerts(subject)),
+            ):
+                try:
+                    check()
+                except Exception:
+                    log.exception("%s check failed", name)
 
     thread = threading.Thread(target=loop, name="tip-reminders", daemon=True)
     thread.start()

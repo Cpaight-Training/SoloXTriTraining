@@ -114,6 +114,19 @@ looks things up.
   `textContent`, never `innerHTML`, so model output cannot inject markup.
 - **Runs on the athlete's clock.** The container's time zone is set to the
   athlete's, so "today" ends at their midnight, not UTC's.
+- **A morning briefing, after the night's data.** At the set time the app
+  waits for last night's sleep and HRV to reach Garmin (checking at most
+  every 20 minutes, for up to 2 hours), then pushes the day's readiness call
+  and calorie target written by the coach. If the coach cannot answer, a
+  plain version from the warehouse goes out instead.
+- **The coach proposes notes; the athlete saves them.** When the athlete
+  mentions something lasting the data cannot show (an injury, stress,
+  travel), the coach's only option is a `propose_note` tool that collects
+  a suggestion. It appears under the answer with a Save button, so model
+  output never becomes a standing instruction without the athlete's tap.
+- **Missing heart rate is reported.** A workout that arrives without heart
+  rate triggers a notification saying whether it was filled from the watch
+  log or left out of the training load.
 - **Deployable anywhere.** A Docker image with the data on a mounted volume
   and secrets from the environment. It runs on Fly.io now; see
   [`deploy/README.md`](deploy/README.md).

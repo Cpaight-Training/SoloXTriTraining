@@ -7,6 +7,9 @@
     GET  /api/profile      goals and reminder settings, plus the push key
     POST /api/profile      save them (rebuilds the warehouse)
     POST /api/push/subscribe, /api/push/unsubscribe, /api/push/test
+    GET  /api/notes        the coach's notes about the athlete
+    POST /api/notes        save one (the athlete confirming a coach proposal)
+    POST /api/notes/remove delete one
     GET  /sw.js            the service worker that shows notifications
     GET  /api/health       liveness, for the host's health check (no data)
     GET  /login, /auth/callback, POST /logout    Google sign-in
@@ -33,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
-from tip import config, refresh
+from tip import config, notes, refresh
 from tip import profile as profile_mod
 from tip.web import push, scheduler, today
 from tip.web.settings import Settings, load
@@ -49,6 +52,7 @@ STALE_AFTER = timedelta(minutes=30)
 STEP_TEXT = {
     "get_status": "Checking today's readiness and plan",
     "run_sql": "Looking through your training history",
+    "propose_note": "Writing a note for you to save",
 }
 
 CSP = (
@@ -334,6 +338,28 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
         )
         return {"ok": sent > 0, "sent": sent}
 
+    @app.get("/api/notes")
+    async def api_notes(_user: str = Depends(require_user)):
+        return {"notes": notes.load()}
+
+    async def _note_text(request: Request):
+        body = await request.json()
+        return body.get("note") if isinstance(body, dict) else None
+
+    @app.post("/api/notes")
+    async def api_notes_add(request: Request, _user: str = Depends(require_user), _=Depends(require_same_origin)):
+        try:
+            return {"notes": notes.add(await _note_text(request))}
+        except (notes.NoteError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.post("/api/notes/remove")
+    async def api_notes_remove(request: Request, _user: str = Depends(require_user), _=Depends(require_same_origin)):
+        try:
+            return {"notes": notes.remove(await _note_text(request))}
+        except (notes.NoteError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
     @app.post("/api/reset")
     async def api_reset(body: ResetIn, _user: str = Depends(require_user), _=Depends(require_same_origin)):
         conversations.drop(body.conversation_id)
@@ -384,6 +410,7 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
                         "lookups": len(reply.tool_calls),
                         "seconds": round(time.monotonic() - started, 1),
                         "cost_usd": round(reply.cost_usd, 4),
+                        "proposed_notes": reply.proposed_notes,
                     }
                 )
             except anthropic.AnthropicError as exc:

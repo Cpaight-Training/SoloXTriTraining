@@ -30,6 +30,30 @@ def _print_reply(reply, show_queries: bool) -> None:
     )
 
 
+def _offer_notes(proposed: list[str]) -> None:
+    """The coach only proposes notes; the athlete decides here."""
+    from tip import notes
+
+    for note in proposed:
+        print(f"  The coach suggests a note:
+    {note}")
+        if not sys.stdin.isatty():
+            print("  (not saved: no terminal to confirm in)
+")
+            continue
+        try:
+            keep = input("  Save it to your coach notes? [y/N] ").strip().lower() == "y"
+        except (EOFError, KeyboardInterrupt):
+            keep = False
+        if keep:
+            notes.add(note)
+            print("  Saved. The coach uses it from the next conversation.
+")
+        else:
+            print("  Not saved.
+")
+
+
 def _coach(question: str | None, show_queries: bool) -> int:
     import anthropic
 
@@ -44,11 +68,13 @@ def _coach(question: str | None, show_queries: bool) -> int:
     def answer(text: str) -> bool:
         print(f"  {refresh.refresh_if_stale()}")
         try:
-            _print_reply(coach.ask(text), show_queries)
-            return True
+            reply = coach.ask(text)
         except anthropic.AnthropicError as exc:
             print(coach_module.explain_api_error(exc))
             return False
+        _print_reply(reply, show_queries)
+        _offer_notes(reply.proposed_notes)
+        return True
 
     if question is not None:
         return 0 if answer(question) else 1

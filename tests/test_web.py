@@ -32,6 +32,8 @@ class FakeCoach:
             text = f"**Answer** to: {question}"
             tool_calls = [{"name": "get_status", "input": {}}]
             cost_usd = 0.01
+            # "remember: X" makes the fake coach propose X as a note
+            proposed_notes = [question.split("remember:", 1)[1].strip()] if "remember:" in question else []
 
         return Reply()
 
@@ -242,7 +244,7 @@ def test_out_of_credit_message_is_plain():
 
 # ---------- goals and notifications ----------
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from tip import profile as profile_mod
 from tip.web import push
@@ -319,3 +321,154 @@ def test_reminder_timing(now, last_sent, weighed, due):
 def test_reminders_can_be_switched_off():
     p = profile_mod.validate({"weigh_in_days": [0], "reminders": False})
     assert push.reminder_due(datetime(2026, 12, 7, 7, 30), p, None, False) is False
+
+
+# ---------- coach notes ----------
+
+
+def _events(response):
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+def test_a_proposed_note_is_saved_only_when_the_athlete_confirms(warehouse):
+    from tip import notes
+
+    client = signed_in_client()
+    answer = _events(client.post("/api/chat", json={"message": "remember: Sore left knee since Dec 4"},
+                                 headers={"Origin": PUBLIC}))[-1]
+    assert answer["proposed_notes"] == ["Sore left knee since Dec 4"]
+    assert notes.load() == []                                  # proposing saves nothing
+
+    saved = client.post("/api/notes", json={"note": "Sore left knee\nsince Dec 4"}, headers={"Origin": PUBLIC})
+    assert saved.json()["notes"] == ["Sore left knee since Dec 4"]   # one line, always
+    assert client.get("/api/notes").json()["notes"] == ["Sore left knee since Dec 4"]
+    assert notes.NOTES_PATH.read_text(encoding="utf-8") == "- Sore left knee since Dec 4\n"
+
+    gone = client.post("/api/notes/remove", json={"note": "Sore left knee since Dec 4"}, headers={"Origin": PUBLIC})
+    assert gone.json()["notes"] == []
+
+
+def test_notes_are_validated_and_guarded(warehouse):
+    client = signed_in_client()
+    assert client.post("/api/notes", json={"note": "x" * 401}, headers={"Origin": PUBLIC}).status_code == 422
+    assert client.post("/api/notes", json={"note": "   "}, headers={"Origin": PUBLIC}).status_code == 422
+    assert client.post("/api/notes", json={"note": "ok"}, headers={"Origin": "https://evil.example"}).status_code == 403
+    signed_out = TestClient(web_app.create_app(make_settings(), make_coach=FakeCoach))
+    assert signed_out.get("/api/notes").status_code == 401
+
+
+def test_the_note_tool_only_collects_proposals():
+    from tip import coach, notes
+
+    proposals = []
+    tool = coach.note_tool(proposals)
+    result = tool.call({"note": "Travel to Denver Jan 8 to 12, hotel gym only"})
+    assert proposals == ["Travel to Denver Jan 8 to 12, hotel gym only"]
+    assert "not saved" in result.lower()
+    assert notes.load() == []
+
+
+# ---------- the morning briefing ----------
+
+
+@pytest.mark.parametrize("now, last_sent, due", [
+    (datetime(2026, 12, 7, 6, 29), None, False),              # before the set time
+    (datetime(2026, 12, 7, 6, 30), None, True),
+    (datetime(2026, 12, 7, 10, 29), None, True),
+    (datetime(2026, 12, 7, 10, 31), None, False),             # window closed
+    (datetime(2026, 12, 7, 7, 0), date(2026, 12, 7), False),  # already sent today
+])
+def test_briefing_timing(now, last_sent, due):
+    p = profile_mod.validate({"briefing_time": "06:30"})
+    assert push.briefing_due(now, p, last_sent) is due
+    assert push.briefing_due(now, profile_mod.validate({"briefing": False}), None) is False
+
+
+@pytest.fixture
+def phone(monkeypatch):
+    sent = []
+    monkeypatch.setattr(push, "subscriptions", lambda: [{"endpoint": "https://web.push.apple.com/x"}])
+    monkeypatch.setattr(push, "send", lambda title, body, subject: sent.append((title, body)) or 1)
+    return sent
+
+
+def _readiness(monkeypatch, **values):
+    today = {"signal": "green", "reasons": "", "night_synced": True, "target_kcal": 3100.0,
+             "protein_g": 160.0, "carbs_g": 420.0, "fat_g": 80.0, **values}
+    monkeypatch.setattr(push, "_today", lambda day: today)
+
+
+def test_briefing_waits_for_last_nights_data_without_hammering_garmin(phone, monkeypatch):
+    _readiness(monkeypatch, night_synced=False)
+    syncs = []
+    at = datetime(2026, 12, 7, 6, 35)
+    assert not push.check_briefing(PUBLIC, lambda: syncs.append(1), ask=lambda q: "x", now=at)
+    assert not push.check_briefing(PUBLIC, lambda: syncs.append(1), ask=lambda q: "x", now=at + timedelta(minutes=10))
+    assert len(syncs) == 1                                     # at most one sync per 20 minutes
+    assert not push.check_briefing(PUBLIC, lambda: syncs.append(1), ask=lambda q: "x", now=at + timedelta(minutes=25))
+    assert len(syncs) == 2 and phone == []
+    # after two hours it goes out anyway
+    assert push.check_briefing(PUBLIC, lambda: None, ask=lambda q: "Data not synced yet. Ride 60 min easy.",
+                               now=at + timedelta(hours=2))
+    assert phone == [("Green: train as planned", "Data not synced yet. Ride 60 min easy.")]
+
+
+def test_briefing_is_plain_short_text_and_sent_once(phone, monkeypatch):
+    _readiness(monkeypatch, signal="amber")
+    long = "**Easy 60 min Zone 2 ride** (123–143 bpm), no intervals. " + "Eat 3,100 kcal today. " * 20
+    at = datetime(2026, 12, 7, 6, 40)
+    assert push.check_briefing(PUBLIC, lambda: None, ask=lambda q: long, now=at)
+    assert not push.check_briefing(PUBLIC, lambda: None, ask=lambda q: long, now=at + timedelta(minutes=5))
+    [(title, body)] = phone
+    assert title == "Amber: easy only today"
+    assert body.startswith("Easy 60 min Zone 2 ride (123–143 bpm)")
+    assert "*" not in body and len(body) <= push.BRIEFING_MAX_CHARS and body.endswith("…")
+
+
+def test_briefing_falls_back_to_plain_targets_if_the_coach_fails(phone, monkeypatch):
+    _readiness(monkeypatch, signal="red", reasons="resting HR 6 above baseline")
+
+    def broken(question):
+        raise RuntimeError("API down")
+
+    assert push.check_briefing(PUBLIC, lambda: None, ask=broken, now=datetime(2026, 12, 7, 7, 0))
+    [(title, body)] = phone
+    assert title == "Red: easy or rest today"
+    assert body == "resting HR 6 above baseline. Eat 3,100 kcal: 160 g protein, 420 g carbs, 80 g fat."
+
+
+# ---------- workouts without heart rate ----------
+
+
+def test_a_workout_without_heart_rate_is_reported_once(phone, tmp_path, monkeypatch):
+    import shutil
+
+    from tests.test_analytics import START, land_ride_without_hr, land_watch_log
+    from tip import load
+
+    raw = tmp_path / "raw"
+    seeds = tmp_path / "seeds"
+    shutil.copytree(config.SEEDS_DIR, seeds)
+    (seeds / "sport_map.csv").write_text("garmin_type,discipline,is_triathlon\nrunning,run,true\n", encoding="utf-8")
+    db = tmp_path / "warehouse.duckdb"
+    for module, name, value in ((load, "RAW_DIR", raw), (load, "SEEDS_DIR", seeds),
+                                (load, "DB_PATH", db), (config, "DB_PATH", db)):
+        monkeypatch.setattr(module, name, value)
+    land_ride_without_hr(raw, 1, START)                                   # filled from the watch
+    land_watch_log(raw, START, lambda minute: 130)
+    land_ride_without_hr(raw, 2, START + timedelta(days=1))               # no heart rate anywhere
+    load.run()
+
+    push._write_json(push.STATE_PATH, {"alerted_activities": []})
+    day2_ride_ends = datetime.combine(START + timedelta(days=1), datetime.min.time()) + timedelta(hours=8)
+    assert push.check_workout_alerts(PUBLIC, now=day2_ride_ends + timedelta(minutes=30)) == 1
+    assert "watch's all-day log (avg 130 bpm)" in phone[0][1]
+    # the ride with nothing is reported once the watch log has had time to arrive
+    assert push.check_workout_alerts(PUBLIC, now=day2_ride_ends + timedelta(hours=3)) == 1
+    assert "isn't counted in your training load" in phone[1][1]
+    assert push.check_workout_alerts(PUBLIC, now=day2_ride_ends + timedelta(hours=4)) == 0
+
+
+def test_workout_alerts_start_without_a_backlog(phone, warehouse):
+    assert push.check_workout_alerts(PUBLIC) == 0
+    assert push._read_json(push.STATE_PATH, {})["alerted_activities"] == []

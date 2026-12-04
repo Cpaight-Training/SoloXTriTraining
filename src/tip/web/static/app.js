@@ -357,6 +357,7 @@ async function ask(question) {
         else if (event.type === "answer") {
           status.replaceChildren(renderMarkdown(event.text),
             el("div", { class: "meta" }, `${event.lookups} lookup${event.lookups === 1 ? "" : "s"} · ${event.seconds}s · $${event.cost_usd.toFixed(3)}`));
+          for (const note of event.proposed_notes || []) status.append(noteProposal(note));
           scrollDown();
         } else if (event.type === "error") {
           status.className = "msg error";
@@ -373,6 +374,51 @@ async function ask(question) {
     setBusy(false);
     $("input").focus();
   }
+}
+
+// ---------- coach notes ----------
+
+// The coach can only suggest a note; it is saved when the athlete taps Save.
+function noteProposal(note) {
+  const save = el("button", { type: "button", class: "primary" }, "Save");
+  const dismiss = el("button", { type: "button", class: "ghost" }, "No thanks");
+  const card = el("div", { class: "note-proposal" },
+    el("p", { class: "note-label" }, "Save this to your coach notes?"),
+    el("p", { class: "note-text" }, note),
+    el("div", { class: "goal-actions" }, save, dismiss));
+  dismiss.addEventListener("click", () => card.replaceWith());
+  save.addEventListener("click", async () => {
+    save.disabled = dismiss.disabled = true;
+    try {
+      const response = await postJson("/api/notes", { note });
+      const data = await response.json().catch(() => ({}));
+      card.replaceChildren(el("p", { class: "note-label" },
+        response.ok ? "Saved to your coach notes. The coach uses it from your next chat." : (data.detail || "Couldn't save the note.")));
+    } catch (err) {
+      if (err.message !== "signed out") card.replaceChildren(el("p", { class: "note-label" }, "Couldn't reach the server."));
+    }
+  });
+  return card;
+}
+
+function showNotes(list) {
+  const box = $("notes-list");
+  box.replaceChildren();
+  if (!list.length) box.append(el("li", { class: "muted" }, "No notes yet."));
+  for (const note of list) {
+    const drop = el("button", { type: "button", class: "ghost small", "aria-label": "Remove this note" }, "Remove");
+    drop.addEventListener("click", async () => {
+      if (!window.confirm("Remove this note? The coach will stop using it.")) return;
+      const response = await postJson("/api/notes/remove", { note });
+      if (response.ok) showNotes((await response.json()).notes);
+    });
+    box.append(el("li", {}, el("span", {}, note), drop));
+  }
+}
+
+async function loadNotes() {
+  const response = await api("/api/notes");
+  if (response.ok) showNotes((await response.json()).notes);
 }
 
 // ---------- goals and reminders ----------
@@ -409,6 +455,8 @@ async function loadGoals() {
   $("goal-cut-start").value = p.cut_start ?? "";
   $("goal-time").value = p.reminder_time;
   $("goal-reminders").checked = p.reminders;
+  $("goal-briefing-time").value = p.briefing_time;
+  $("goal-briefing").checked = p.briefing;
   for (const box of $("goal-days").querySelectorAll("input")) {
     box.checked = p.weigh_in_days.includes(Number(box.value));
   }
@@ -425,6 +473,8 @@ async function saveGoals(event) {
     weigh_in_days: [...$("goal-days").querySelectorAll("input:checked")].map((b) => Number(b.value)),
     reminder_time: $("goal-time").value,
     reminders: $("goal-reminders").checked,
+    briefing_time: $("goal-briefing-time").value,
+    briefing: $("goal-briefing").checked,
   };
   status.textContent = "Saving and recalculating…";
   $("goals-save").disabled = true;
@@ -540,6 +590,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!panel.hidden) {
       $("goals-status").textContent = "";
       loadGoals().catch(() => {});
+      loadNotes().catch(() => {});
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   });
