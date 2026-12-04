@@ -198,6 +198,10 @@ graded by the final grader. Word counts are medians.
 | 4 | Streaks computed in the warehouse | 100% | 52 | 171 | $0.039 |
 | **5** | **Weight and fuelling rules added (each question asked once)** | **100%** | **56** | **176** | **$0.054** |
 
+Version 6 widened bike Zone 2 to Garmin's own zone (123 to 143 bpm, from
+120 to 135). Only decisions depend on it, so only the 10 decision cases were
+rerun: 10 of 10 correct, every bike prescription using the new range.
+
 The 8 weight and fuelling cases need tables the 2026-11-30 snapshot predates,
 so they run on frozen data of 2026-12-03: 16 of 16 answers correct, median
 195 words, $0.075 per answer.
