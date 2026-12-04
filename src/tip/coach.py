@@ -198,10 +198,12 @@ def note_tool(proposals: list[str]):
         future advice and that the data cannot show: an injury or illness, life
         stress, alcohol or sleep problems, travel, a schedule or equipment
         change. Not for anything already in the data or the notes, and at most
-        once per answer.
+        once per answer. Call it before writing your answer, so the answer
+        comes last.
 
         Args:
-            note: One plain sentence, under 300 characters, with dates
+            note: One plain sentence of fact (what happened, not advice),
+                under 300 characters, with dates
                 (for example "Late Nov 2026: poor sleep and drinking from
                 stress outside training; amber Nov 26 to Dec 2 came from that").
         """
@@ -307,7 +309,14 @@ class Coach:
 
         reply.stop_reason = last.stop_reason
         reply.model = last.model
-        reply.text = "\n".join(b.text for b in last.content if b.type == "text").strip()
+        reply.text = _text(last.content)
+        if not reply.text:
+            # The answer can come before a final tool call (a proposed note),
+            # leaving the last turn empty: use the latest turn with text.
+            for turn in reversed(history):
+                if turn["role"] == "assistant" and _text(turn["content"]):
+                    reply.text = _text(turn["content"])
+                    break
         if last.stop_reason == "refusal":
             reply.text = reply.text or "The model declined to answer that."
         elif last.stop_reason == "max_tokens":
@@ -317,6 +326,10 @@ class Coach:
                 "The coach ran out of tool rounds before finishing. Ask a narrower question."
             )
         return reply
+
+
+def _text(content) -> str:
+    return "\n".join(b.text for b in content if getattr(b, "type", None) == "text").strip()
 
 
 def explain_api_error(exc: Exception) -> str:
