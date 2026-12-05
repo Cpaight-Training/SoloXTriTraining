@@ -131,6 +131,13 @@ looks things up.
   travel), the coach's only option is a `propose_note` tool that collects
   a suggestion. It appears under the answer with a Save button, so model
   output never becomes a standing instruction without the athlete's tap.
+- **Lifts are logged in chat; progression is code.** "Bench 225x5, 205x9"
+  becomes a log entry through the coach's `log_lifts` tool, saved at once
+  with an Undo card (data/lifts.json, outside git). Next-session weights come
+  from `tip.lifts`, not the model: a 4-6 rep top set and a back-off set about
+  10% lighter for 8-10, reps then weight (+5 lb upper, +10 lb lower), one set
+  at 85% in deload weeks. Garmin's own set data was no use here: most sets
+  arrive as exercise "UNKNOWN".
 - **Missing heart rate is reported.** A workout that arrives without heart
   rate triggers a notification saying whether it was filled from the watch
   log or left out of the training load.

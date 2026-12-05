@@ -34,6 +34,7 @@ class FakeCoach:
             cost_usd = 0.01
             # "remember: X" makes the fake coach propose X as a note
             proposed_notes = [question.split("remember:", 1)[1].strip()] if "remember:" in question else []
+            logged_lifts = []
 
         return Reply()
 
@@ -73,10 +74,10 @@ def warehouse(tmp_path, monkeypatch):
     return db
 
 
-def signed_in_client(settings=None):
+def signed_in_client(settings=None, make_coach=FakeCoach):
     """A client whose session holds an allowed user, via a test-only route."""
     settings = settings or make_settings()
-    app = web_app.create_app(settings, make_coach=FakeCoach)
+    app = web_app.create_app(settings, make_coach=make_coach)
 
     @app.get("/__test_login")
     async def _login(request: web_app.Request):
@@ -492,3 +493,24 @@ def test_opening_the_app_syncs_when_the_data_is_old(warehouse, monkeypatch):
         import time
         time.sleep(0.02)
     assert runs == [1]
+
+
+def test_logged_lifts_reach_the_page_and_can_be_undone(warehouse, monkeypatch):
+    from tip import lifts
+
+    entry = lifts.add([{"name": "Bench Press", "region": "upper", "sets": [{"weight_lb": 225, "reps": 5}]}])
+
+    class LiftCoach(FakeCoach):
+        def ask(self, question, on_step=None):
+            reply = super().ask(question, on_step)
+            reply.logged_lifts = [{"id": entry["id"], "date": entry["date"], "summary": lifts.summary(entry)}]
+            return reply
+
+    client = signed_in_client(make_coach=LiftCoach)
+    answer = _events(client.post("/api/chat", json={"message": "bench 225x5"}, headers={"Origin": PUBLIC}))[-1]
+    assert answer["logged_lifts"][0]["summary"] == "Bench Press 225x5"
+
+    assert client.post("/api/lifts/undo", json={"id": entry["id"]}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/lifts/undo", json={"id": entry["id"]}, headers={"Origin": PUBLIC}).json() == {"ok": True}
+    assert lifts.load() == []
+    assert client.post("/api/lifts/undo", json={"id": entry["id"]}, headers={"Origin": PUBLIC}).status_code == 404

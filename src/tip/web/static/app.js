@@ -360,6 +360,7 @@ async function ask(question) {
         else if (event.type === "answer") {
           status.replaceChildren(renderMarkdown(event.text),
             el("div", { class: "meta" }, `${event.lookups} lookup${event.lookups === 1 ? "" : "s"} · ${event.seconds}s · $${event.cost_usd.toFixed(3)}`));
+          for (const entry of event.logged_lifts || []) status.append(liftLogged(entry));
           for (const note of event.proposed_notes || []) status.append(noteProposal(note));
           scrollDown();
         } else if (event.type === "error") {
@@ -377,6 +378,31 @@ async function ask(question) {
     setBusy(false);
     $("input").focus();
   }
+}
+
+// ---------- lifts ----------
+
+// Lifts are saved as soon as the coach logs them; this card shows exactly
+// what was recorded, with Undo in case it misread something.
+function liftLogged(entry) {
+  const undo = el("button", { type: "button", class: "ghost small" }, "Undo");
+  const card = el("div", { class: "note-proposal" },
+    el("p", { class: "note-label" }, `Logged for ${entry.date}`),
+    el("p", { class: "note-text" }, entry.summary),
+    el("div", { class: "goal-actions" }, undo));
+  undo.addEventListener("click", async () => {
+    undo.disabled = true;
+    try {
+      const response = await postJson("/api/lifts/undo", { id: entry.id });
+      const data = await response.json().catch(() => ({}));
+      card.replaceChildren(el("p", { class: "note-label" },
+        response.ok ? `Removed: ${entry.summary}` : (data.detail || "Couldn't undo that.")));
+    } catch (err) {
+      undo.disabled = false;
+      if (err.message !== "signed out") card.append(el("p", { class: "note-label" }, "Couldn't reach the server."));
+    }
+  });
+  return card;
 }
 
 // ---------- coach notes ----------

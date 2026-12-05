@@ -10,6 +10,7 @@
     GET  /api/notes        the coach's notes about the athlete
     POST /api/notes        save one (the athlete confirming a coach proposal)
     POST /api/notes/remove delete one
+    POST /api/lifts/undo   remove a lift entry the coach logged
     GET  /sw.js            the service worker that shows notifications
     GET  /api/health       liveness, for the host's health check (no data)
     GET  /login, /auth/callback, POST /logout    Google sign-in
@@ -36,7 +37,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
-from tip import config, notes, refresh
+from tip import config, lifts, notes, refresh
 from tip import profile as profile_mod
 from tip.web import push, scheduler, today
 from tip.web.settings import Settings, load
@@ -56,6 +57,8 @@ STEP_TEXT = {
     "get_status": "Checking today's readiness and plan",
     "run_sql": "Looking through your training history",
     "propose_note": "Writing a note for you to save",
+    "log_lifts": "Logging your lifts",
+    "lift_targets": "Working out your next weights",
 }
 
 CSP = (
@@ -369,6 +372,14 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
         except (notes.NoteError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
 
+    @app.post("/api/lifts/undo")
+    async def api_lifts_undo(request: Request, _user: str = Depends(require_user), _=Depends(require_same_origin)):
+        body = await request.json()
+        entry_id = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(entry_id, str) or not lifts.undo(entry_id):
+            raise HTTPException(status_code=404, detail="That entry is already gone.")
+        return {"ok": True}
+
     @app.post("/api/reset")
     async def api_reset(body: ResetIn, _user: str = Depends(require_user), _=Depends(require_same_origin)):
         conversations.drop(body.conversation_id)
@@ -420,6 +431,7 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
                         "seconds": round(time.monotonic() - started, 1),
                         "cost_usd": round(reply.cost_usd, 4),
                         "proposed_notes": reply.proposed_notes,
+                        "logged_lifts": reply.logged_lifts,
                     }
                 )
             except anthropic.AnthropicError as exc:

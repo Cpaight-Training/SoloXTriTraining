@@ -9,6 +9,7 @@
     python -m tip coach           chat with the coach
     python -m tip eval            score the coach on the eval cases
     python -m tip serve           run the web app on this computer only
+    python -m tip lifts           next lifting targets (--undo ID removes an entry)
 """
 
 import argparse
@@ -69,6 +70,9 @@ def _coach(question: str | None, show_queries: bool) -> int:
             print(coach_module.explain_api_error(exc))
             return False
         _print_reply(reply, show_queries)
+        for entry in reply.logged_lifts:
+            print(f"  Logged for {entry['date']}: {entry['summary']}")
+            print(f"    (undo: python -m tip lifts --undo {entry['id']})\n")
         _offer_notes(reply.proposed_notes)
         return True
 
@@ -85,6 +89,27 @@ def _coach(question: str | None, show_queries: bool) -> int:
         if not text or text.lower() in ("exit", "quit"):
             break
         answer(text)
+    return 0
+
+
+def _lifts(undo_id: str | None) -> int:
+    from tip import lifts
+
+    if undo_id:
+        ok = lifts.undo(undo_id)
+        print("Removed." if ok else "No entry with that id.")
+        return 0 if ok else 1
+    result = lifts.targets()
+    if not result["exercises"]:
+        print("No lifts logged yet. Tell the coach what you lifted.")
+        return 0
+    print(f"Next targets{' (deload week)' if result['deload_week'] else ''}:")
+    for e in result["exercises"]:
+        nxt = e["next"]
+        line = f"  {e['name']}: top {nxt['top_set']['weight_lb']:g} x {nxt['top_set']['reps']}"
+        if nxt["backoff_set"]:
+            line += f", back-off {nxt['backoff_set']['weight_lb']:g} x {nxt['backoff_set']['reps']}"
+        print(f"{line}  ({nxt['why']})")
     return 0
 
 
@@ -141,6 +166,9 @@ def main() -> int:
     chat = sub.add_parser("coach", help="chat with the coach")
     chat.add_argument("--show-queries", action="store_true")
 
+    lft = sub.add_parser("lifts", help="next lifting targets")
+    lft.add_argument("--undo", metavar="ID", help="remove a logged entry")
+
     srv = sub.add_parser("serve", help="run the web app on this computer only")
     srv.add_argument("--port", type=int, default=8080)
 
@@ -161,6 +189,8 @@ def main() -> int:
     if args.command == "status":
         report.run()
         return 0
+    if args.command == "lifts":
+        return _lifts(args.undo)
     if args.command == "serve":
         return _serve(args.port)
     if args.command == "eval":

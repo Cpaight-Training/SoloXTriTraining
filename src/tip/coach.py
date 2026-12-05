@@ -7,6 +7,8 @@ description of the warehouse, and has to query for every number it uses:
     run_sql       one read-only SELECT, for everything else
     propose_note  suggest a line for the athlete's notes; it is saved only
                   if the athlete confirms (see tip.notes)
+    log_lifts     save the lifts the athlete reports; they can undo it
+    lift_targets  next session's weights and reps, from tip.lifts
 
 Requires the ANTHROPIC_API_KEY environment variable.
 """
@@ -182,7 +184,37 @@ def run_sql(query: str) -> str:
         return f"SQL error: {exc}"
 
 
-TOOLS = [get_status, run_sql]
+@beta_tool
+def lift_targets(exercise: str = "", date: str = "") -> str:
+    """Get the athlete's next lifting targets, worked out by the progression
+    rules (top set 4-6 reps, back-off set about 10% lighter for 8-10; deload
+    weeks get one lighter set). Returns, per logged exercise: the last four
+    sessions (with an estimated one-rep max for the top set, to see the
+    trend) and `next` with the target weights, rep ranges and why.
+
+    Call this for any question about lifting: what to lift today, whether
+    the lifts are progressing or slipping, what to back off to on a deload.
+    Use its numbers as given; adjust only for readiness (see your rules).
+
+    Args:
+        exercise: One exercise name, or empty for all of them.
+        date: The day to plan for, YYYY-MM-DD; empty means today.
+    """
+    from datetime import date as date_cls
+
+    from tip import lifts
+
+    try:
+        day = date_cls.fromisoformat(date) if date else None
+    except ValueError:
+        return "Use a YYYY-MM-DD date."
+    result = lifts.targets(day, exercise or None)
+    if not result["exercises"]:
+        return "No lifts logged yet" + (f" for {exercise}." if exercise else ".")
+    return _dump(result)
+
+
+TOOLS = [get_status, run_sql, lift_targets]
 
 
 def note_tool(proposals: list[str]):
@@ -218,6 +250,44 @@ def note_tool(proposals: list[str]):
     return propose_note
 
 
+def lift_log_tool(logged: list[dict]):
+    """A log_lifts tool that saves straight away and records each entry in
+    `logged`, so the answer can show it with an Undo button."""
+    from tip import lifts
+
+    @beta_tool
+    def log_lifts(exercises: list[lifts.Exercise], date: str = "") -> str:
+        """Save lifts the athlete reports having done. It is saved at once
+        and shown under your answer with an Undo button.
+
+        Only for lifts the athlete says they did, with weight and reps for
+        every set; ask for anything missing instead of guessing. Log all of
+        one session in a single call. Reuse the exact exercise names from
+        lift_targets for lifts already logged, so the history stays joined.
+        Weight is in pounds: for dumbbells, the weight of one dumbbell; for
+        bodyweight moves, the added weight (0 if none).
+
+        Args:
+            exercises: Each lift: `name` (plain and consistent, like
+                "Bench Press" or "Romanian Deadlift"), `region` ("upper" or
+                "lower" body), and `sets` in order, each with `weight_lb` and
+                `reps`. Warm-up sets are left out.
+            date: The day the lifts were done, YYYY-MM-DD; empty means today.
+        """
+        from datetime import date as date_cls
+
+        try:
+            day = date_cls.fromisoformat(date) if date else None
+            entry = lifts.add([dict(e) for e in exercises], day)
+        except (ValueError, KeyError, TypeError) as exc:
+            return f"Not saved: {exc}"
+        logged.append({"id": entry["id"], "date": entry["date"], "summary": lifts.summary(entry)})
+        return (f"Saved for {entry['date']}: {lifts.summary(entry)}. The athlete sees it with an "
+                "Undo button. Call lift_targets for what comes next.")
+
+    return log_lifts
+
+
 # ---------- conversation ----------
 
 
@@ -234,6 +304,7 @@ class Reply:
     latency_s: float = 0.0
     transcript: list[dict] = field(default_factory=list)  # this question's turns
     proposed_notes: list[str] = field(default_factory=list)  # for the athlete to confirm
+    logged_lifts: list[dict] = field(default_factory=list)   # saved; the athlete can undo
 
     @property
     def cost_usd(self) -> float:
@@ -253,13 +324,15 @@ class Coach:
         self.system = system_prompt()
         self.messages: list[dict] = []
         self._proposals: list[str] = []
-        self.tools = [*TOOLS, note_tool(self._proposals)]
+        self._logged: list[dict] = []
+        self.tools = [*TOOLS, note_tool(self._proposals), lift_log_tool(self._logged)]
 
     def ask(self, question: str, on_step: Callable[[str, dict], None] | None = None) -> Reply:
         """Answer one question. on_step(tool_name, tool_input) is called as
         each lookup starts, so a caller can show progress."""
         self.messages.append({"role": "user", "content": question})
         self._proposals.clear()
+        self._logged.clear()
         runner = self.client.beta.messages.tool_runner(
             model=MODEL,
             max_tokens=MAX_TOKENS,
@@ -301,6 +374,7 @@ class Coach:
 
         self.messages.extend(history)
         reply.proposed_notes = list(self._proposals)
+        reply.logged_lifts = list(self._logged)
         reply.latency_s = round(time.monotonic() - started, 2)
         reply.transcript = [{"role": "user", "content": question}, *history]
         if last is None:
