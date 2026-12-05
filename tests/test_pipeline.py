@@ -180,3 +180,15 @@ def test_eval_and_coach_can_read_the_same_file_at_once(warehouse, monkeypatch):
     for t in threads:
         t.join()
     assert failures == []
+
+
+def test_every_module_imports():
+    """A syntax error in a module nothing else imports (the command line, say)
+    would otherwise pass every other test and only fail in production."""
+    import importlib
+    import pkgutil
+
+    import tip
+
+    for module in pkgutil.walk_packages(tip.__path__, "tip."):
+        importlib.import_module(module.name)

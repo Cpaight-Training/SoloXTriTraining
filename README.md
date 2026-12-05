@@ -116,7 +116,7 @@ looks things up.
   athlete's, so "today" ends at their midnight, not UTC's.
 - **A morning briefing, after the night's data.** At the set time the app
   waits for last night's sleep and HRV to reach Garmin (checking at most
-  every 20 minutes, for up to 2 hours), then pushes the day's readiness call
+  every 20 minutes, for up to 3 hours), then pushes the day's readiness call
   and calorie target written by the coach. If the coach cannot answer, a
   plain version from the warehouse goes out instead.
 - **The coach proposes notes; the athlete saves them.** When the athlete

@@ -407,9 +407,9 @@ def test_briefing_waits_for_last_nights_data_without_hammering_garmin(phone, mon
     assert len(syncs) == 1                                     # at most one sync per 20 minutes
     assert not push.check_briefing(PUBLIC, lambda: syncs.append(1), ask=lambda q: "x", now=at + timedelta(minutes=25))
     assert len(syncs) == 2 and phone == []
-    # after two hours it goes out anyway
+    # after three hours it goes out anyway
     assert push.check_briefing(PUBLIC, lambda: None, ask=lambda q: "Data not synced yet. Ride 60 min easy.",
-                               now=at + timedelta(hours=2))
+                               now=at + timedelta(hours=3))
     assert phone == [("Green: train as planned", "Data not synced yet. Ride 60 min easy.")]
 
 
@@ -472,3 +472,23 @@ def test_a_workout_without_heart_rate_is_reported_once(phone, tmp_path, monkeypa
 def test_workout_alerts_start_without_a_backlog(phone, warehouse):
     assert push.check_workout_alerts(PUBLIC) == 0
     assert push._read_json(push.STATE_PATH, {})["alerted_activities"] == []
+
+
+def test_opening_the_app_syncs_when_the_data_is_old(warehouse, monkeypatch):
+    from tip import refresh
+    from tip.web import scheduler
+
+    runs = []
+    monkeypatch.setattr(scheduler, "run_once", lambda: runs.append(1))
+    client = signed_in_client(make_settings(sync_interval_minutes=60))
+
+    monkeypatch.setattr(refresh, "last_sync", lambda: datetime.now() - timedelta(minutes=5))
+    assert client.get("/api/today").json()["sync"]["running"] is False
+    monkeypatch.setattr(refresh, "last_sync", lambda: datetime.now() - timedelta(minutes=40))
+    assert client.get("/api/today").json()["sync"]["running"] is True
+    for _ in range(50):
+        if runs:
+            break
+        import time
+        time.sleep(0.02)
+    assert runs == [1]

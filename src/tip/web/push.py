@@ -53,7 +53,7 @@ REMINDER_WINDOW = timedelta(hours=3)
 # The briefing waits for last night's sleep and HRV to reach Garmin (they
 # arrive when the watch syncs with the phone), checking Garmin at most every
 # BRIEFING_SYNC_EVERY, then goes out without them after BRIEFING_WAIT.
-BRIEFING_WAIT = timedelta(hours=2)
+BRIEFING_WAIT = timedelta(hours=3)
 BRIEFING_WINDOW = timedelta(hours=4)
 BRIEFING_SYNC_EVERY = timedelta(minutes=20)
 BRIEFING_MAX_CHARS = 240

@@ -48,6 +48,9 @@ MAX_QUESTION_CHARS = 2000
 CONVERSATION_TTL = timedelta(hours=12)
 MAX_CONVERSATIONS = 20
 STALE_AFTER = timedelta(minutes=30)
+# Opening the app starts a sync in the background when the data is older than
+# this, so numbers that reached Garmin since the hourly sync show up at once.
+OPEN_SYNC_AFTER = timedelta(minutes=10)
 
 STEP_TEXT = {
     "get_status": "Checking today's readiness and plan",
@@ -273,11 +276,17 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
                 {"detail": "Your data is still being pulled from Garmin for the first time."},
                 status_code=503,
             )
-        data = await asyncio.to_thread(today.snapshot)
         last = refresh.last_sync()
+        running = scheduler.is_running()
+        if settings.sync_interval_minutes > 0 and not running and (
+            last is None or datetime.now() - last > OPEN_SYNC_AFTER
+        ):
+            threading.Thread(target=scheduler.run_once, name="tip-sync-on-open", daemon=True).start()
+            running = True
+        data = await asyncio.to_thread(today.snapshot)
         data["sync"] = {
             "last": last.isoformat(timespec="minutes") if last else None,
-            "running": scheduler.is_running(),
+            "running": running,
         }
         return data
 

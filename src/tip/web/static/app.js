@@ -220,6 +220,9 @@ async function loadToday() {
     }
     renderToday(data);
     renderBody(data);
+    // A sync started on opening the app: show the new numbers when it ends.
+    clearTimeout(loadToday.timer);
+    if (data.sync && data.sync.running) loadToday.timer = setTimeout(loadToday, 5000);
   } catch (err) {
     if (err.message !== "signed out") {
       $("today").replaceChildren(el("p", { class: "muted" }, "Couldn't reach the server."));
@@ -595,6 +598,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   $("goals").addEventListener("submit", saveGoals);
+  // An installed app is resumed, not reloaded: refresh when it comes back.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !busy) loadToday();
+  });
   $("push-enable").addEventListener("click", togglePush);
   $("push-test").addEventListener("click", testPush);
 

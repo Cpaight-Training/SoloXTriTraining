@@ -35,11 +35,9 @@ def _offer_notes(proposed: list[str]) -> None:
     from tip import notes
 
     for note in proposed:
-        print(f"  The coach suggests a note:
-    {note}")
+        print(f"  The coach suggests a note:\n    {note}")
         if not sys.stdin.isatty():
-            print("  (not saved: no terminal to confirm in)
-")
+            print("  (not saved: no terminal to confirm in)\n")
             continue
         try:
             keep = input("  Save it to your coach notes? [y/N] ").strip().lower() == "y"
@@ -47,11 +45,9 @@ def _offer_notes(proposed: list[str]) -> None:
             keep = False
         if keep:
             notes.add(note)
-            print("  Saved. The coach uses it from the next conversation.
-")
+            print("  Saved. The coach uses it from the next conversation.\n")
         else:
-            print("  Not saved.
-")
+            print("  Not saved.\n")
 
 
 def _coach(question: str | None, show_queries: bool) -> int:
