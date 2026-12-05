@@ -40,7 +40,7 @@ def athlete(tmp_path, monkeypatch):
     shutil.copytree(config.SEEDS_DIR, seeds)
     (seeds / "sport_map.csv").write_text("garmin_type,discipline,is_triathlon\nrunning,run,true\n", encoding="utf-8")
     (seeds / "athlete_thresholds.csv").write_text(
-        "valid_from,resting_hr,max_hr,lthr,source\n2025-01-01,40,190,160,test\n", encoding="utf-8")
+        "valid_from,resting_hr,max_hr,lthr,ftp_w,source\n2025-01-01,40,190,160,,test\n", encoding="utf-8")
     weeks = ["week,week_start,phase,week_type,volume_factor,note"]
     start = date(2025, 12, 1)
     for n in range(12):

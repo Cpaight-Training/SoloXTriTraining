@@ -60,7 +60,7 @@ def warehouse(tmp_path, monkeypatch):
         "garmin_type,discipline,is_triathlon\nrunning,run,true\n", encoding="utf-8"
     )
     (seeds_dir / "athlete_thresholds.csv").write_text(
-        "valid_from,resting_hr,max_hr,lthr,source\n2025-01-01,40,190,160,test\n",
+        "valid_from,resting_hr,max_hr,lthr,ftp_w,source\n2025-01-01,40,190,160,,test\n",
         encoding="utf-8",
     )
     db_path = tmp_path / "warehouse.duckdb"
@@ -354,3 +354,47 @@ def test_extract_fetches_the_watch_log_only_for_workouts_without_hr(tmp_path, mo
     assert asked == ["2026-01-02", "2026-01-03"]
     # past days are complete and not fetched again
     assert extract.extract_heart_rate_gaps(FakeGarmin(), activities) == 0
+
+
+def test_rides_with_power_use_ftp_once_one_is_on_file(warehouse, tmp_path):
+    """Normalized power / FTP replaces heart rate for rides from the FTP's
+    date; earlier rides, rides without power, and runs keep heart rate."""
+    raw_dir, db_path = warehouse
+    seeds_dir = tmp_path / "seeds"
+    (seeds_dir / "sport_map.csv").write_text(
+        "garmin_type,discipline,is_triathlon\nrunning,run,true\nvirtual_ride,bike,true\n",
+        encoding="utf-8",
+    )
+    (seeds_dir / "athlete_thresholds.csv").write_text(
+        "valid_from,resting_hr,max_hr,lthr,ftp_w,source\n"
+        "2025-01-01,40,190,160,,test\n"
+        "2026-01-03,40,190,160,200,test\n",
+        encoding="utf-8",
+    )
+
+    def ride(activity_id, day, norm_power=None):
+        payload = {
+            "activityId": activity_id,
+            "startTimeLocal": f"{day} 07:00:00",
+            "activityType": {"typeKey": "virtual_ride"},
+            "duration": 3600.0,
+            "averageHR": 100.0,  # half the reserve: 25 by heart rate
+        }
+        if norm_power is not None:
+            payload["normPower"] = norm_power
+        land(raw_dir, "activities", str(activity_id), payload)
+
+    ride(1, START, norm_power=200.0)                       # before the FTP
+    ride(2, START + timedelta(days=2), norm_power=200.0)   # one hour at FTP
+    ride(3, START + timedelta(days=2), norm_power=150.0)   # IF 0.75
+    ride(4, START + timedelta(days=2))                     # gym bike, no power
+    land_run(raw_dir, 5, START + timedelta(days=2), avg_hr=160)
+    load.run()
+    rows = query(db_path, "select activity_id, load_source, load from activity_load order by 1")
+    assert rows == [
+        (1, "heart_rate", 25.0),
+        (2, "power", 100.0),
+        (3, "power", 56.3),
+        (4, "heart_rate", 25.0),
+        (5, "heart_rate", 100.0),
+    ]

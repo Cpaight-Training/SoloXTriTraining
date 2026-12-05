@@ -1,2 +1,3 @@
-valid_from,resting_hr,max_hr,lthr,source
-2025-01-01,42,205,178,"LTHR: Garmin auto-detected 2026-11-24. Max HR: highest basketball reading, confirmed plausible by the athlete; one 213 during a sauna session excluded as a sensor error. Resting HR: healthy baseline."
+valid_from,resting_hr,max_hr,lthr,ftp_w,source
+2025-01-01,42,205,178,,"LTHR: Garmin auto-detected 2026-11-24. Max HR: highest basketball reading, confirmed plausible by the athlete; one 213 during a sauna session excluded as a sensor error. Resting HR: healthy baseline. No FTP yet: bike load from heart rate."
+2026-12-05,42,205,178,211,"FTP: Zwift ramp test 2026-12-05 (peak HR 179, at threshold; easy ride after at 126 W avg sat in heart-rate zone 2, about 60% of FTP, which fits). Bike load from power from this date."

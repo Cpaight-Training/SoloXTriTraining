@@ -55,6 +55,13 @@ flowchart LR
   signal present on every session. The cost: one threshold for all sports
   understates bike and swim load, and lifting is understated because its
   stress is not cardiovascular.
+- **Power on the smart trainer, once there is an FTP.** Rides with power
+  (Zwift) score IF = normalized power / FTP from the date of the first FTP
+  test (FTP lives in the thresholds seed with its source). On the test day the
+  easy ride scored 60 by power against 34 by heart rate: bike HR sits below
+  the running threshold, so HR-based ride load was about half the true value.
+  Gym bikes and earlier rides keep heart rate, so bike load steps up at that
+  date.
 - **A missing heart rate is filled from the watch, never scored as zero.**
   Zwift rides that miss the watch's heart-rate broadcast arrive with 0 bpm,
   which scored two real rides as rest. Those workouts now take heart rate and

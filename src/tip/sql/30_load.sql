@@ -10,26 +10,49 @@
 -- gym bikes with no power meter. A workout file without heart rate gets it
 -- from the watch's all-day log (see watch_hr_for_activities).
 --
--- Known limits: one threshold for all sports (bike and swim HR run lower, so
--- their load is understated), lifting is understated because its stress is
--- not cardiovascular, and wrist-HR errors on runs flow straight through.
+-- Rides with a power meter (Zwift on the smart trainer) use power instead,
+-- once an FTP is on file: IF = normalized power / FTP, which is TSS proper.
+-- Power is the better signal on the bike because bike HR runs lower than
+-- the running threshold, so HR understates ride load. Gym bikes and rides
+-- before the first FTP keep heart rate.
+--
+-- Known limits: one HR threshold for all sports (bike and swim HR run lower,
+-- so their HR-based load is understated), lifting is understated because its
+-- stress is not cardiovascular, and wrist-HR errors on runs flow straight
+-- through.
 
 create or replace view activity_load as
+with scored as (
+    select
+        a.*,
+        t.resting_hr                                            as threshold_resting_hr,
+        t.lthr,
+        try_cast(t.ftp_w as double)                             as ftp_w,
+        case
+            when a.discipline = 'bike' and a.norm_power_w > 0 and try_cast(t.ftp_w as double) > 0
+                then 'power'
+            -- No heart rate means no load, not zero load.
+            when a.avg_hr is not null then 'heart_rate'
+        end                                                     as load_source
+    from activities a
+    asof left join athlete_thresholds t on a.date >= t.valid_from
+),
+factored as (
+    select
+        *,
+        case load_source
+            when 'power' then norm_power_w / ftp_w
+            -- greatest() skips nulls, which is why load_source guards it.
+            when 'heart_rate' then greatest(avg_hr - threshold_resting_hr, 0)
+                                   / (lthr - threshold_resting_hr)
+        end                                                     as if_raw
+    from scored
+)
 select
-    a.*,
-    t.resting_hr                                                as threshold_resting_hr,
-    t.lthr,
-    -- No heart rate means no load, not zero load. (greatest() skips nulls,
-    -- so without the case it would score a missing heart rate as rest.)
-    case when a.avg_hr is not null then
-        round(greatest(a.avg_hr - t.resting_hr, 0)
-              / (t.lthr - t.resting_hr), 3) end                 as intensity_factor,
-    case when a.avg_hr is not null then
-        round(a.duration_min / 60
-              * power(greatest(a.avg_hr - t.resting_hr, 0)
-                      / (t.lthr - t.resting_hr), 2) * 100, 1) end as load
-from activities a
-asof left join athlete_thresholds t on a.date >= t.valid_from;
+    * exclude (if_raw),
+    round(if_raw, 3)                                            as intensity_factor,
+    round(duration_min / 60 * power(if_raw, 2) * 100, 1)        as load
+from factored;
 
 -- Every calendar day from the first activity to the latest data, so rest
 -- days exist as rows with zero load.
