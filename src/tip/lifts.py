@@ -17,6 +17,11 @@ then add weight (5 lb upper body, 10 lb lower). A top set that beats the range
 jumps by its estimated one-rep max instead; one under 4 drops 5%. Deload weeks
 (from the training plan) get the top set only, at 85% and well short of
 failure, and do not count as the basis for the next session.
+
+The athlete's split (Upper A, Lower A, Upper B, Lower B) lives in
+data/lift_split.json: each day's exercises in order, some untracked
+(isometric holds, band work). The next day is the one after the last logged
+day in that rotation, so a schedule shift needs no setting.
 """
 
 import json
@@ -31,6 +36,7 @@ from typing_extensions import TypedDict
 from tip.config import DATA_DIR, SEEDS_DIR
 
 LIFTS_PATH = DATA_DIR / "lifts.json"
+SPLIT_PATH = DATA_DIR / "lift_split.json"
 
 TOP_REPS = (4, 6)
 BACKOFF_REPS = (8, 10)
@@ -99,14 +105,31 @@ def _clean_exercise(raw: dict) -> dict:
     return {"name": name, "region": region, "sets": clean}
 
 
-def add(exercises: list[dict], day: date | None = None) -> dict:
-    """Log one session's lifts. Returns the entry (with its id, for undo)."""
+def load_split() -> list[dict]:
+    """[{'name': 'Upper A', 'exercises': [{'name', 'region', 'tracked', 'note'}]}] in rotation order."""
+    if not SPLIT_PATH.exists():
+        return []
+    return json.loads(SPLIT_PATH.read_text(encoding="utf-8")).get("days", [])
+
+
+def split_day(name: str | None) -> dict | None:
+    if not name:
+        return None
+    return next((d for d in load_split() if name_key(d["name"]) == name_key(name)), None)
+
+
+def add(exercises: list[dict], day: date | None = None, split: str | None = None) -> dict:
+    """Log one session's lifts, optionally as one day of the split. Returns
+    the entry (with its id, for undo)."""
     if not exercises or len(exercises) > MAX_EXERCISES:
         raise LiftError(f"Log 1 to {MAX_EXERCISES} exercises at a time.")
     day = day or date.today()
     if day > date.today():
         raise LiftError("That date is in the future.")
     cleaned = [_clean_exercise(e) for e in exercises]
+    if split and split_day(split) is None:
+        names = ", ".join(d["name"] for d in load_split()) or "none set"
+        raise LiftError(f"No split day called {split!r} (days: {names}).")
     with _lock:
         logs = load()
         # Keep each exercise under the name it was first logged with.
@@ -119,6 +142,8 @@ def add(exercises: list[dict], day: date | None = None) -> dict:
             "logged_at": datetime.now().isoformat(timespec="seconds"),
             "exercises": cleaned,
         }
+        if split:
+            entry["day"] = split_day(split)["name"]
         logs.append(entry)
         _save(logs)
     return entry
@@ -243,15 +268,51 @@ def by_exercise(logs: list[dict]) -> dict[str, dict]:
     return out
 
 
-def targets(day: date | None = None, exercise: str | None = None) -> dict:
-    """Next-session targets for every logged exercise (or one), with the last
+def next_split_day(logs: list[dict] | None = None) -> str | None:
+    """The day after the last logged split day, in rotation order."""
+    days = [d["name"] for d in load_split()]
+    if not days:
+        return None
+    logs = load() if logs is None else logs
+    done = [log for log in sorted(logs, key=lambda x: (x["date"], x["logged_at"])) if log.get("day") in days]
+    if not done:
+        return days[0]
+    return days[(days.index(done[-1]["day"]) + 1) % len(days)]
+
+
+def targets(day: date | None = None, exercise: str | None = None, split: str | None = None) -> dict:
+    """Next-session targets for every logged exercise, one exercise, or one
+    split day (in that day's order, untracked moves included), with the last
     few sessions as history."""
     day = day or date.today()
     weeks = _deload_weeks()
     deload = is_deload(day, weeks)
-    out = {"date": day.isoformat(), "deload_week": deload, "exercises": []}
-    for name, item in by_exercise(load()).items():
+    logs = load()
+    out = {"date": day.isoformat(), "deload_week": deload,
+           "split_days": [d["name"] for d in load_split()], "next_split_day": next_split_day(logs),
+           "exercises": []}
+    history = by_exercise(logs)
+    wanted = None
+    if split:
+        chosen = split_day(split)
+        if chosen is None:
+            raise LiftError(f"No split day called {split!r} (days: {', '.join(out['split_days']) or 'none set'}).")
+        out["split_day"] = chosen["name"]
+        wanted = chosen["exercises"]
+        for e in wanted:
+            if not e.get("tracked", True):
+                continue
+            item = history.get(e["name"])
+            if item is None:
+                history[e["name"]] = {"region": e["region"], "sessions": []}
+    for name, item in history.items():
         if exercise and name_key(exercise) != name_key(name):
+            continue
+        if wanted is not None and name not in {e["name"] for e in wanted}:
+            continue
+        if not item["sessions"]:
+            out["exercises"].append({"name": name, "region": item["region"], "last_sessions": [],
+                                     "next": None, "note": "no sessions logged yet: the first one sets the start"})
             continue
         basis = [s for s in item["sessions"] if not is_deload(date.fromisoformat(s["date"]), weeks)]
         basis = basis or item["sessions"]
@@ -266,6 +327,16 @@ def targets(day: date | None = None, exercise: str | None = None) -> dict:
             ],
             "next": next_targets(basis, item["region"], deload),
         })
+    if wanted is not None:
+        by_name = {e["name"]: e for e in out["exercises"]}
+        out["exercises"] = []
+        for e in wanted:
+            if not e.get("tracked", True):
+                out["exercises"].append({"name": e["name"], "untracked": True, "note": e.get("note", "")})
+            elif e["name"] in by_name:
+                if e.get("note"):
+                    by_name[e["name"]]["note"] = e["note"]
+                out["exercises"].append(by_name[e["name"]])
     return out
 
 

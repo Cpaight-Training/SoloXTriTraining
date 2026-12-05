@@ -76,3 +76,29 @@ def test_coach_tools_log_and_read_targets():
     assert logged[0]["summary"] == "Bench Press 225x6, 205x9"
     assert '"weight_lb": 230' in coach.lift_targets.call({"exercise": "bench press"})
     assert tool.call({"exercises": [{"name": "Bench", "region": "upper", "sets": []}]}).startswith("Not saved")
+
+
+def test_split_days_list_in_order_and_rotate(monkeypatch):
+    import json
+    monkeypatch.setattr(lifts, "_deload_weeks", lambda: [])
+    lifts.SPLIT_PATH.write_text(json.dumps({"days": [
+        {"name": "Lower A", "exercises": [
+            {"name": "ISO Squat", "region": "lower", "tracked": False, "note": "2 x 10 s hold"},
+            {"name": "SLDL", "region": "lower", "tracked": True},
+            {"name": "Leg Press", "region": "lower", "tracked": True}]},
+        {"name": "Upper A", "exercises": [{"name": "Bench Press", "region": "upper", "tracked": True}]},
+    ]}), encoding="utf-8")
+    assert lifts.next_split_day() == "Lower A"
+    lifts.add([{"name": "SLDL", "region": "lower", "sets": [{"weight_lb": 375, "reps": 5}]}], MONDAY, "lower a")
+    assert lifts.next_split_day() == "Upper A"
+
+    day = lifts.targets(MONDAY, split="Lower A")
+    assert [e["name"] for e in day["exercises"]] == ["ISO Squat", "SLDL", "Leg Press"]
+    assert day["exercises"][0]["untracked"] is True
+    assert day["exercises"][1]["next"]["top_set"]["weight_lb"] == 375
+    assert day["exercises"][2]["next"] is None                      # nothing logged yet
+    with pytest.raises(lifts.LiftError):
+        lifts.add([{"name": "SLDL", "region": "lower", "sets": [{"weight_lb": 375, "reps": 5}]}], MONDAY, "Arms")
+
+    lifts.add([{"name": "Bench Press", "region": "upper", "sets": [{"weight_lb": 225, "reps": 5}]}], MONDAY, "Upper A")
+    assert lifts.next_split_day() == "Lower A"                      # wraps around

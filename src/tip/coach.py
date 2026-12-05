@@ -185,18 +185,25 @@ def run_sql(query: str) -> str:
 
 
 @beta_tool
-def lift_targets(exercise: str = "", date: str = "") -> str:
+def lift_targets(day: str = "", exercise: str = "", date: str = "") -> str:
     """Get the athlete's next lifting targets, worked out by the progression
     rules (top set 4-6 reps, back-off set about 10% lighter for 8-10; deload
-    weeks get one lighter set). Returns, per logged exercise: the last four
-    sessions (with an estimated one-rep max for the top set, to see the
-    trend) and `next` with the target weights, rep ranges and why.
+    weeks get one lighter set). Returns `split_days` (the athlete's training
+    days in rotation order), `next_split_day` (the day after the last one
+    logged), and per exercise: the last four sessions (with an estimated
+    one-rep max for the top set, to see the trend) and `next` with the
+    target weights, rep ranges and why. With `day`, only that day's
+    exercises, in order, including untracked ones (holds, band work) to do
+    as written.
 
     Call this for any question about lifting: what to lift today, whether
     the lifts are progressing or slipping, what to back off to on a deload.
     Use its numbers as given; adjust only for readiness (see your rules).
 
     Args:
+        day: A split day such as "Upper A", or empty for every exercise.
+            For "what do I lift today", use `next_split_day` unless the
+            athlete names the day.
         exercise: One exercise name, or empty for all of them.
         date: The day to plan for, YYYY-MM-DD; empty means today.
     """
@@ -205,10 +212,10 @@ def lift_targets(exercise: str = "", date: str = "") -> str:
     from tip import lifts
 
     try:
-        day = date_cls.fromisoformat(date) if date else None
-    except ValueError:
-        return "Use a YYYY-MM-DD date."
-    result = lifts.targets(day, exercise or None)
+        when = date_cls.fromisoformat(date) if date else None
+        result = lifts.targets(when, exercise or None, day or None)
+    except ValueError as exc:
+        return f"Not found: {exc}"
     if not result["exercises"]:
         return "No lifts logged yet" + (f" for {exercise}." if exercise else ".")
     return _dump(result)
@@ -256,7 +263,7 @@ def lift_log_tool(logged: list[dict]):
     from tip import lifts
 
     @beta_tool
-    def log_lifts(exercises: list[lifts.Exercise], date: str = "") -> str:
+    def log_lifts(exercises: list[lifts.Exercise], date: str = "", day: str = "") -> str:
         """Save lifts the athlete reports having done. It is saved at once
         and shown under your answer with an Undo button.
 
@@ -273,15 +280,18 @@ def lift_log_tool(logged: list[dict]):
                 "lower" body), and `sets` in order, each with `weight_lb` and
                 `reps`. Warm-up sets are left out.
             date: The day the lifts were done, YYYY-MM-DD; empty means today.
+            day: Which split day this was ("Upper A"...), if it was one; it
+                moves the rotation on. Empty for an off-plan session.
         """
         from datetime import date as date_cls
 
         try:
-            day = date_cls.fromisoformat(date) if date else None
-            entry = lifts.add([dict(e) for e in exercises], day)
+            when = date_cls.fromisoformat(date) if date else None
+            entry = lifts.add([dict(e) for e in exercises], when, day or None)
         except (ValueError, KeyError, TypeError) as exc:
             return f"Not saved: {exc}"
-        logged.append({"id": entry["id"], "date": entry["date"], "summary": lifts.summary(entry)})
+        label = f"{entry['day']}, {entry['date']}" if entry.get("day") else entry["date"]
+        logged.append({"id": entry["id"], "date": label, "summary": lifts.summary(entry)})
         return (f"Saved for {entry['date']}: {lifts.summary(entry)}. The athlete sees it with an "
                 "Undo button. Call lift_targets for what comes next.")
 
