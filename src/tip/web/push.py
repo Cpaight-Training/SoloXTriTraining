@@ -302,9 +302,9 @@ def _fallback_briefing(t: dict | None) -> str:
 
 
 def _ask_coach(question: str) -> str:
-    from tip.coach import Coach
+    from tip.coach import BRIEFING_MODEL, Coach
 
-    return Coach().ask(question).text
+    return Coach(model=BRIEFING_MODEL).ask(question).text
 
 
 def check_briefing(subject: str, sync_first, ask=_ask_coach, now: datetime | None = None) -> bool:

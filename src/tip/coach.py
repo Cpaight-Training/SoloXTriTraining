@@ -26,14 +26,26 @@ from anthropic import beta_tool
 from tip.config import DATA_DIR, DB_PATH, PACKAGE_DIR
 from tip.db import connect_read_only
 
-MODEL = "claude-opus-5-5"
+# Sonnet for chat: half Opus's price per token, and it held up on the
+# decision cases in the eval. The morning briefing is two sentences from a
+# handful of lookups, so it runs on Haiku. Opus is one line away if needed.
+MODEL = "claude-sonnet-5-5"
+BRIEFING_MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 16000
 MAX_TOOL_ROUNDS = 12
 MAX_ROWS = 200
 
-# US dollars per million tokens for MODEL, used only for the cost readout.
-PRICE_INPUT, PRICE_OUTPUT = 4.00, 20.00
-PRICE_CACHE_READ, PRICE_CACHE_WRITE = 0.20, 5.00
+# US dollars per million tokens (input, output, cache read, 5-minute cache
+# write), used only for the cost readout. Haiku's rate is for prompts up to
+# 100K tokens, which the coach's always are.
+PRICES = {
+    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+}
+# Models the API can hand a refused request to a fallback for. Haiku has no
+# server-side fallback.
+SERVER_FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
 
 PROMPT_PATH = PACKAGE_DIR / "coach_prompt.md"
 # Optional, git-ignored: personal context that should not be in a public repo
@@ -315,21 +327,26 @@ class Reply:
     transcript: list[dict] = field(default_factory=list)  # this question's turns
     proposed_notes: list[str] = field(default_factory=list)  # for the athlete to confirm
     logged_lifts: list[dict] = field(default_factory=list)   # saved; the athlete can undo
+    priced_as: str = MODEL          # the model asked for, whose prices apply
 
     @property
     def cost_usd(self) -> float:
+        price_in, price_out, price_read, price_write = PRICES[self.priced_as]
         return (
-            self.input_tokens * PRICE_INPUT
-            + self.output_tokens * PRICE_OUTPUT
-            + self.cache_read_tokens * PRICE_CACHE_READ
-            + self.cache_write_tokens * PRICE_CACHE_WRITE
+            self.input_tokens * price_in
+            + self.output_tokens * price_out
+            + self.cache_read_tokens * price_read
+            + self.cache_write_tokens * price_write
         ) / 1_000_000
 
 
 class Coach:
     """One conversation. Keeps the full history so follow-ups have context."""
 
-    def __init__(self, client: anthropic.Anthropic | None = None):
+    def __init__(self, client: anthropic.Anthropic | None = None, model: str = MODEL):
+        if model not in PRICES:
+            raise ValueError(f"no prices on file for {model}")
+        self.model = model
         self.client = client or anthropic.Anthropic()
         self.system = system_prompt()
         self.messages: list[dict] = []
@@ -343,8 +360,13 @@ class Coach:
         self.messages.append({"role": "user", "content": question})
         self._proposals.clear()
         self._logged.clear()
+        fallback = {}
+        if self.model in SERVER_FALLBACK_MODELS:
+            # If a safety classifier declines a request, let the API retry it
+            # on a fallback model instead of returning nothing.
+            fallback = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         runner = self.client.beta.messages.tool_runner(
-            model=MODEL,
+            model=self.model,
             max_tokens=MAX_TOKENS,
             system=self.system,
             tools=self.tools,
@@ -353,13 +375,10 @@ class Coach:
             output_config={"effort": "medium"},
             # Cache the growing prefix: each tool round resends the history.
             cache_control={"type": "ephemeral"},
-            # If a safety classifier declines a request, let the API retry it
-            # on a fallback model instead of returning nothing.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
+            **fallback,
         )
 
-        reply = Reply(text="")
+        reply = Reply(text="", priced_as=self.model)
         history: list[dict] = []
         last = None
         started = time.monotonic()
