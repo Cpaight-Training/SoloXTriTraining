@@ -14,6 +14,7 @@
     GET  /api/calendar     the plan by day, what was done, and the lift days
     GET  /api/workout      one split day's exercises, targets and draft
     POST /api/workout/draft, /api/workout/discard, /api/workout/finish
+    GET  /api/recap        the week review (Sunday evening through Wednesday)
     GET  /sw.js            the service worker that shows notifications
     GET  /api/health       liveness, for the host's health check (no data)
     GET  /login, /auth/callback, POST /logout    Google sign-in
@@ -42,7 +43,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from tip import config, lifts, notes, refresh
 from tip import profile as profile_mod
-from tip.web import push, schedule, scheduler, today
+from tip.web import push, recap, schedule, scheduler, today
 from tip.web.settings import Settings, load
 
 log = logging.getLogger("tip.web")
@@ -400,6 +401,10 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
             return await asyncio.to_thread(schedule.calendar, first, last)
         except schedule.ScheduleError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.get("/api/recap")
+    async def api_recap(_user: str = Depends(require_user)):
+        return {"recap": await asyncio.to_thread(recap.latest)}
 
     @app.get("/api/workout")
     async def api_workout(date_: str | None = Query(None, alias="date"), day: str | None = None,

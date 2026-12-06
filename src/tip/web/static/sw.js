@@ -1,7 +1,7 @@
 "use strict";
 
-// Shows notifications pushed by the server (weigh-in reminders) and opens
-// the app when one is tapped. It caches nothing, so the app always loads
+// Shows notifications pushed by the server (reminders, briefings, the week
+// review) and opens the app, at the notification's page, when one is tapped. It caches nothing, so the app always loads
 // fresh from the server.
 
 self.addEventListener("push", (event) => {
@@ -17,18 +17,23 @@ self.addEventListener("push", (event) => {
       icon: "/static/icon-192.png",
       badge: "/static/icon-192.png",
       tag: "tri-trainer",
+      data: { url: typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/" },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       for (const w of windows) {
-        if ("focus" in w) return w.focus();
+        if ("focus" in w) {
+          if ("navigate" in w && url !== "/") w.navigate(url);
+          return w.focus();
+        }
       }
-      return self.clients.openWindow("/");
+      return self.clients.openWindow(url);
     }),
   );
 });

@@ -1,5 +1,6 @@
 """Phone notifications (Web Push): the weigh-in reminder, the morning
-briefing, and a heads-up when a workout arrives without heart rate.
+briefing, the Sunday week review, and a heads-up when a workout arrives
+without heart rate.
 
 The app signs its notifications with its own key pair (VAPID). The private
 key is generated on first use and kept on the data volume, readable only by
@@ -69,6 +70,9 @@ BRIEFING_TITLES = {
     "amber": "Amber: easy only today",
     "red": "Red: easy or rest today",
 }
+
+# The Sunday review goes out from the set time, for a few hours.
+RECAP_WINDOW = timedelta(hours=4)
 
 # Workouts without heart rate are reported once, for the last two days. One
 # with no heart rate anywhere is reported only once the watch log has had
@@ -162,7 +166,7 @@ def unsubscribe(endpoint: str) -> None:
         _write_json(SUBS_PATH, [s for s in subscriptions() if s["endpoint"] != endpoint])
 
 
-def send(title: str, body: str, subject: str) -> int:
+def send(title: str, body: str, subject: str, url: str = "/") -> int:
     """Send to every subscribed phone. Returns how many accepted it.
 
     `subject` is the app's public address; push services use it to contact
@@ -170,7 +174,7 @@ def send(title: str, body: str, subject: str) -> int:
     (the phone turned notifications off) are removed.
     """
     key = _private_key()
-    payload = json.dumps({"title": title, "body": body})
+    payload = json.dumps({"title": title, "body": body, "url": url if url.startswith("/") and not url.startswith("//") else "/"})
     sent, gone = 0, []
     for sub in subscriptions():
         try:
@@ -343,6 +347,44 @@ def check_briefing(subject: str, sync_first, ask=_ask_coach, now: datetime | Non
     return sent > 0
 
 
+# ---------- the Sunday week review ----------
+
+
+def recap_due(now: datetime, p: profile_mod.Profile, last_sent: date | None) -> bool:
+    if not p.recap or now.weekday() != 6 or last_sent == now.date():
+        return False
+    hour, minute = map(int, p.recap_time.split(":"))
+    start = datetime.combine(now.date(), time(hour, minute))
+    return start <= now < start + RECAP_WINDOW
+
+
+def check_recap(subject: str, sync_first, ask=_ask_coach, now: datetime | None = None) -> bool:
+    """Build, keep and send the Sunday review if it is due. True if one went out."""
+    from tip.web import recap
+
+    now = now or datetime.now()
+    p = profile_mod.load()
+    state = _read_json(STATE_PATH, {})
+    last_sent = date.fromisoformat(state["last_recap"]) if state.get("last_recap") else None
+    if not recap_due(now, p, last_sent):
+        return False
+    # Marked first, so a slow or failing coach can never send it twice.
+    _write_json(STATE_PATH, {**state, "last_recap": now.date().isoformat()})
+    sync_first()  # today's long session may not be in yet
+    r = recap.build(recap.week_start_of(now.date()), now.date())
+    try:
+        r["coach"] = plain_text(ask(recap.coach_question(r)), limit=700) or None
+    except Exception:
+        log.exception("recap: the coach could not answer; keeping the numbers only")
+    recap.save(r)
+    if not subscriptions():
+        return False
+    title = f"Week {r['week']} review" if r.get("week") else "Week review"
+    sent = send(title, r["push"], subject, url="/#today")
+    log.info("week review sent to %d phone(s)", sent)
+    return sent > 0
+
+
 # ---------- workouts without heart rate ----------
 
 
@@ -392,6 +434,7 @@ def start(subject: str, sync_first, stop: threading.Event, every_minutes: int = 
             for name, check in (
                 ("reminder", lambda: check_reminder(subject, sync_first)),
                 ("briefing", lambda: check_briefing(subject, sync_first)),
+                ("week review", lambda: check_recap(subject, sync_first)),
                 ("workout alert", lambda: check_workout_alerts(subject)),
             ):
                 try:

@@ -11,8 +11,8 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/app.css?v=3">
-<script src="/static/app.js?v=3" defer></script>
+<link rel="stylesheet" href="/static/app.css?v=4">
+<script src="/static/app.js?v=4" defer></script>
 </head>
 <body>
 <header class="top">
@@ -65,7 +65,15 @@
         <input id="goal-briefing" type="checkbox"> Send briefing
       </label>
     </div>
-    <p class="hint">The briefing waits for last night's sleep and HRV to sync, up to 3 hours, then sends today's call and calorie target. Each one is a coach question, about $0.06.</p>
+    <div class="field-row">
+      <label>Sunday week review at
+        <input id="goal-recap-time" type="time" required>
+      </label>
+      <label class="check">
+        <input id="goal-recap" type="checkbox"> Send review
+      </label>
+    </div>
+    <p class="hint">The briefing waits for last night's sleep and HRV to sync, up to 3 hours, then sends today's call and calorie target. Each one is a short coach question, about a cent. The Sunday review is a short note on the week; open the app for the full version.</p>
 
     <div class="goal-actions">
       <button type="submit" class="primary" id="goals-save">Save</button>
@@ -83,6 +91,8 @@
     <p class="hint">What the coach knows about you beyond the data. It suggests new notes in chat; nothing is saved unless you tap Save.</p>
     <ul class="notes" id="notes-list"></ul>
   </form>
+
+  <section class="card recap" id="recap-card" hidden></section>
 
   <section class="card plan-today" id="plan-today" hidden></section>
 

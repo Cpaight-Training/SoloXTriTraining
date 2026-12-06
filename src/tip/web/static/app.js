@@ -212,6 +212,7 @@ function renderBody(data) {
 
 async function loadToday() {
   loadPlanToday();
+  loadRecap();
   try {
     const response = await api("/api/today");
     const data = await response.json();
@@ -487,6 +488,8 @@ async function loadGoals() {
   $("goal-reminders").checked = p.reminders;
   $("goal-briefing-time").value = p.briefing_time;
   $("goal-briefing").checked = p.briefing;
+  $("goal-recap-time").value = p.recap_time;
+  $("goal-recap").checked = p.recap;
   for (const box of $("goal-days").querySelectorAll("input")) {
     box.checked = p.weigh_in_days.includes(Number(box.value));
   }
@@ -505,6 +508,8 @@ async function saveGoals(event) {
     reminders: $("goal-reminders").checked,
     briefing_time: $("goal-briefing-time").value,
     briefing: $("goal-briefing").checked,
+    recap_time: $("goal-recap-time").value,
+    recap: $("goal-recap").checked,
   };
   status.textContent = "Saving and recalculating…";
   $("goals-save").disabled = true;
@@ -638,7 +643,8 @@ function sessionLabel(p) {
 }
 
 // The sessions for one calendar day, planned and done, as a list. A planned
-// session gets a tick once Garmin (or the lift log) shows that discipline.
+// session gets a tick once Garmin (or the lift log) shows that discipline,
+// and opens to the workout itself: the steps with watts, heart rate, metres.
 function sessionList(day) {
   const doneKinds = new Set(day.done.map((a) => a.discipline));
   if (day.lifts.length) doneKinds.add("strength");
@@ -646,11 +652,19 @@ function sessionList(day) {
   for (const p of day.planned) {
     const done = doneKinds.has(p.discipline);
     const label = p.discipline === "strength" && day.lift_day ? `Lift · ${day.lift_day}` : sessionLabel(p);
-    list.append(el("li", {},
+    const w = p.workout || {};
+    const row = [
       el("i", { class: `dot ${p.discipline}${done ? "" : " planned"}` }),
-      el("span", { class: "what" }, label),
+      el("span", { class: "what" }, label, w.summary ? el("small", {}, w.summary) : null),
       el("span", { class: "len" }, duration(p.hours)),
-      done ? el("span", { class: "tick", "aria-label": "done" }, "✓") : null));
+      done ? el("span", { class: "tick", "aria-label": "done" }, "✓") : null,
+    ];
+    if (!w.steps || !w.steps.length) { list.append(el("li", {}, ...row)); continue; }
+    const steps = el(p.discipline === "strength" ? "ul" : "ol", { class: "steps" },
+      ...w.steps.map((step) => el("li", {}, step)));
+    const notes = (w.notes || []).map((n) => el("p", { class: "step-note" }, n));
+    list.append(el("li", { class: "has-workout" },
+      el("details", {}, el("summary", {}, ...row), steps, ...notes)));
   }
   for (const a of day.done) {
     const bits = [`${a.minutes} min`];
@@ -696,16 +710,78 @@ function showView(name, { push = true } = {}) {
 async function loadPlanToday() {
   const card = $("plan-today");
   const today = isoDay(new Date());
+  const tomorrow = isoDay(addDays(new Date(), 1));
   try {
-    const response = await api(`/api/calendar?start=${today}&end=${today}`);
+    const response = await api(`/api/calendar?start=${today}&end=${tomorrow}`);
     if (!response.ok) { card.hidden = true; return; }
-    const day = (await response.json()).days[0];
+    const [day, next] = (await response.json()).days;
     card.replaceChildren(el("h2", {}, day.is_race ? "Race day" : "Today's plan"), sessionList(day));
     if (day.lift_day && !day.lifts.length) {
       const start = el("button", { type: "button", class: "primary" }, `Start ${day.lift_day}`);
       start.addEventListener("click", () => openWorkout(today, day.lift_day));
       card.append(el("div", { class: "goal-actions" }, start));
     }
+    if (next) {
+      card.append(el("h3", { class: "tomorrow" }, `Tomorrow · ${longDate(next.date)}`), sessionList(next));
+    }
+    card.hidden = false;
+  } catch {
+    card.hidden = true;
+  }
+}
+
+// ---------- the week review (Sunday evening to Wednesday) ----------
+
+const CHANGE_MARKS = { up: "▲", same: "=", down: "▼" };
+
+function recapDetail(r) {
+  const box = el("div", { class: "recap-detail" });
+  const rows = DISCIPLINE_ORDER.filter((k) => r.hours[k]).map((k) =>
+    el("tr", {}, el("td", {}, DISCIPLINE_NAMES[k]), el("td", {}, `${r.hours[k][1]} h`), el("td", { class: "muted" }, `of ${r.hours[k][0]} h`)));
+  if (rows.length) box.append(el("h3", {}, "Hours"), el("table", { class: "recap-hours" }, ...rows));
+  if (r.missed.length) box.append(el("h3", {}, "Missed"), el("ul", {}, ...r.missed.map((m) => el("li", {}, m))));
+  if (r.lifts.length) {
+    // Only what moved or stalled; the rest is a count.
+    const notable = r.lifts.filter((x) => x.stalled || x.change === "up" || x.change === "down");
+    const rest = r.lifts.length - notable.length;
+    const items = notable.map((x) =>
+      el("li", {}, el("span", { class: `chg ${x.change || ""}` }, CHANGE_MARKS[x.change] || "·"), ` ${x.name} ${x.top}`,
+        x.stalled ? el("small", {}, " · no progress in 3 sessions: time to change the rep range") : null));
+    const firstWeek = r.lifts.every((x) => x.change === null);
+    const note = firstWeek ? `${r.lifts.length} exercises logged. Progress shows from next week.`
+      : rest ? `${rest} other${rest > 1 ? "s" : ""} held steady.` : null;
+    box.append(el("h3", {}, "Lifts"));
+    if (items.length) box.append(el("ul", { class: "recap-lifts" }, ...items));
+    if (note) box.append(el("p", { class: "muted" }, note));
+  }
+  const ready = ["green", "amber", "red"].filter((k) => r.readiness[k]).map((k) => `${r.readiness[k]} ${k}`);
+  const body = [];
+  if (ready.length) body.push(`Readiness: ${ready.join(", ")} days.`);
+  if (r.weight) {
+    const ch = r.weight.change_lb;
+    body.push(`Weight trend ${r.weight.trend_lb} lb${ch === null || ch === undefined ? "" : ` (${ch > 0 ? "+" : ""}${ch} this week)`}.`);
+  }
+  if (body.length) box.append(el("p", {}, body.join(" ")));
+  const n = r.next || {};
+  if (n.week) {
+    const kind = [n.phase, n.week_type !== "build" ? n.week_type : null].filter(Boolean).join(", ");
+    box.append(el("h3", {}, `Next week · week ${n.week}`),
+      el("p", {}, `${kind}. ${n.sessions} sessions, ${n.hours} h.${n.note ? ` ${n.note}.` : ""}`));
+    if (n.key.length) box.append(el("ul", {}, ...n.key.map((k) => el("li", {}, k))));
+  }
+  return box;
+}
+
+async function loadRecap() {
+  const card = $("recap-card");
+  try {
+    const response = await api("/api/recap");
+    const r = response.ok ? (await response.json()).recap : null;
+    if (!r) { card.hidden = true; return; }
+    const title = r.week ? `Week ${r.week} review` : "Week review";
+    card.replaceChildren(el("h2", {}, title), el("p", { class: "recap-lead" }, r.push));
+    if (r.coach) card.append(el("p", { class: "recap-coach" }, r.coach));
+    card.append(el("details", {}, el("summary", {}, "Full review"), recapDetail(r)));
     card.hidden = false;
   } catch {
     card.hidden = true;

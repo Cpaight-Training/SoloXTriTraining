@@ -389,7 +389,7 @@ def test_briefing_timing(now, last_sent, due):
 def phone(monkeypatch):
     sent = []
     monkeypatch.setattr(push, "subscriptions", lambda: [{"endpoint": "https://web.push.apple.com/x"}])
-    monkeypatch.setattr(push, "send", lambda title, body, subject: sent.append((title, body)) or 1)
+    monkeypatch.setattr(push, "send", lambda title, body, subject, url="/": sent.append((title, body)) or 1)
     return sent
 
 
@@ -545,3 +545,45 @@ def test_the_workout_screen_round_trip(warehouse, monkeypatch):
     assert client.get("/api/workout", params={"day": "Nope"}).status_code == 422
     assert client.get("/api/calendar", params={"start": today, "end": "2099-01-01"}).status_code == 422
     assert client.get("/api/calendar", params={"start": today, "end": today}).status_code == 200
+
+
+# ---------- the Sunday week review ----------
+
+
+@pytest.mark.parametrize("now, due", [
+    (datetime(2026, 12, 13, 18, 59), False),   # Sunday, before the set time
+    (datetime(2026, 12, 13, 19, 0), True),
+    (datetime(2026, 12, 13, 22, 59), True),
+    (datetime(2026, 12, 13, 23, 1), False),    # window closed
+    (datetime(2026, 12, 12, 19, 30), False),   # Saturday
+])
+def test_week_review_timing(now, due):
+    assert push.recap_due(now, profile_mod.validate({}), None) is due
+    assert push.recap_due(now, profile_mod.validate({"recap": False}), None) is False
+
+
+def test_week_review_is_kept_sent_once_and_survives_a_failing_coach(phone, monkeypatch):
+    from tip.web import recap
+
+    built = {"week": 18, "push": "9 of 11 sessions, 7.9 of 8.6 h.", "week_start": "2026-12-07"}
+    monkeypatch.setattr(recap, "build", lambda start, today: dict(built))
+    syncs = []
+
+    def broken(question):
+        raise RuntimeError("API down")
+
+    at = datetime(2026, 12, 13, 19, 5)
+    assert push.check_recap(PUBLIC, lambda: syncs.append(1), ask=broken, now=at)
+    assert not push.check_recap(PUBLIC, lambda: syncs.append(1), ask=broken, now=at + timedelta(minutes=5))
+    assert phone == [("Week 18 review", "9 of 11 sessions, 7.9 of 8.6 h.")] and syncs == [1]
+    kept = recap.stored(date(2026, 12, 7))
+    assert kept.get("coach") is None and kept["push"] == built["push"]
+
+
+def test_week_review_keeps_the_coachs_paragraph(phone, monkeypatch):
+    from tip.web import recap
+
+    monkeypatch.setattr(recap, "build", lambda start, today: {"week": 18, "push": "x", "week_start": "2026-12-07"})
+    push.check_recap(PUBLIC, lambda: None, ask=lambda q: "**Good week.** Keep the long ride.",
+                     now=datetime(2026, 12, 13, 19, 5))
+    assert recap.stored(date(2026, 12, 7))["coach"] == "Good week. Keep the long ride."

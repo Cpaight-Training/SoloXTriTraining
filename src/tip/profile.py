@@ -13,6 +13,8 @@ and the nutrition targets aim for maintenance instead of a deficit.
     reminders          send weigh-in reminders to subscribed phones
     briefing_time      "HH:MM", earliest time for the morning briefing
     briefing           send the morning briefing to subscribed phones
+    recap_time         "HH:MM", when the Sunday week review goes out
+    recap              send the Sunday week review to subscribed phones
 """
 
 import json
@@ -41,6 +43,8 @@ class Profile:
     reminders: bool = True
     briefing_time: str = "06:30"
     briefing: bool = True
+    recap_time: str = "19:00"
+    recap: bool = True
 
     def to_json(self) -> dict:
         data = asdict(self)
@@ -82,14 +86,15 @@ def validate(data: dict) -> Profile:
             raise ProfileError("Weigh-in days must be numbers from 0 (Monday) to 6 (Sunday).")
         profile.weigh_in_days = sorted(set(days))
 
-    for name, label in (("reminder_time", "Reminder time"), ("briefing_time", "Briefing time")):
+    for name, label in (("reminder_time", "Reminder time"), ("briefing_time", "Briefing time"),
+                        ("recap_time", "Week review time")):
         if name in data:
             m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(data[name]))
             if not m:
                 raise ProfileError(f"{label} must look like 07:00.")
             setattr(profile, name, f"{int(m.group(1)):02d}:{m.group(2)}")
 
-    for name, label in (("reminders", "Reminders"), ("briefing", "Briefing")):
+    for name, label in (("reminders", "Reminders"), ("briefing", "Briefing"), ("recap", "Week review")):
         if name in data:
             if not isinstance(data[name], bool):
                 raise ProfileError(f"{label} must be true or false.")

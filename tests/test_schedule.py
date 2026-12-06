@@ -135,5 +135,67 @@ def test_the_calendar_merges_plan_activities_lifts_and_race_day(monkeypatch):
     assert days[race_day.isoformat()]["is_race"] and days[race_day.isoformat()]["planned"] == []
     assert cal["race"] == {"name": "Test Race", "date": race_day.isoformat()}
 
+    # Each planned session carries its workout; a lift day lists its exercises.
+    swim, lift = tue["planned"]
+    assert swim["workout"]["summary"].endswith("drills, then 100s") and swim["workout"]["steps"]
+    assert lift["workout"]["summary"] == "Lower A · 3 exercises"
+    assert lift["workout"]["steps"] == ["Iso Squat", "Pendulum Squat", "SLDL"]
+
     with pytest.raises(schedule.ScheduleError):
         schedule.calendar(TUESDAY, TUESDAY + timedelta(days=100))
+
+
+def test_the_week_review_counts_sessions_and_previews_next_week(monkeypatch):
+    from tip.web import recap
+
+    monday = TUESDAY - timedelta(days=1)
+
+    def fake_query(sql, params):
+        if "from plan_daily" in sql and "planned_hours" in sql:
+            start, end = params
+            rows = []
+            for n in range((end - start).days + 1):
+                d = start + timedelta(days=n)
+                week = 18 if d < monday + timedelta(days=7) else 19
+                base = {"date": d, "week": week, "phase": "Base I", "week_type": "build" if week == 18 else "deload",
+                        "week_note": None}
+                if d.weekday() == 6:
+                    rows.append({**base, "discipline": "run", "session": "long run", "planned_hours": 1.5})
+                if d.weekday() in LIFT_WEEKDAYS:
+                    rows.append({**base, "discipline": "strength", "session": "lift", "planned_hours": 0.85})
+            return rows
+        if "from activity_load" in sql and "activity_name" in sql:
+            return [{"date": monday + timedelta(days=6), "discipline": "run", "activity_name": "Long run",
+                     "duration_min": 95, "distance_km": 15.0, "load": 80.0}] if params[0] == monday else []
+        return []
+
+    monkeypatch.setattr(schedule, "_query", fake_query)
+    log(TUESDAY - timedelta(days=7), "Upper B", ("SLDL", "lower", 365, 5))
+    log(TUESDAY, "Lower A", ("SLDL", "lower", 375, 5))
+    log(TUESDAY + timedelta(days=1), "Upper A", ("Incline Press", "upper", 185, 8))
+
+    r = recap.build(monday, today=monday + timedelta(days=6))
+    assert (r["planned"], r["done"]) == (5, 3)            # 4 lifts + long run; Fri and Sat lifts missed
+    assert r["missed"] == ["Fri: Lift", "Sat: Lift"]   # past days: no split name
+    assert r["hours"]["run"] == [1.5, 1.6]
+    assert r["hours"]["strength"] == [3.4, 1.7]         # two logged lifts count their planned time
+    sldl = next(x for x in r["lifts"] if x["name"] == "SLDL")
+    assert sldl["change"] == "up" and sldl["top"] == "375 x 5"
+    assert r["next"]["week"] == 19 and r["next"]["week_type"] == "deload"
+    assert r["next"]["key"] == ["Sun: Run long run (1 h 30 min easy, under 140)"]
+    assert r["push"] == "3 of 5 sessions, 3.3 of 4.9 h. Missed 2 lifts. 1 lift up. Next: deload week, 4.9 h."
+    assert len(r["push"]) <= recap.PUSH_MAX_CHARS
+
+    recap.save(r)
+    assert recap.stored(monday)["week"] == 18
+    assert recap.latest(monday + timedelta(days=6)) == recap.stored(monday)   # Sunday: the stored one
+    assert recap.latest(monday + timedelta(days=10)) is None                 # Thursday: none
+
+
+def test_a_lift_with_no_gain_for_three_sessions_is_flagged():
+    from tip.web import recap
+
+    for n, reps in enumerate([6, 5, 6, 6]):
+        log(TUESDAY - timedelta(days=21 - 7 * n), "Lower A", ("SLDL", "lower", 375, reps))
+    sldl = recap.lift_progress(TUESDAY - timedelta(days=1), TUESDAY + timedelta(days=5))[0]
+    assert sldl["stalled"] is True and sldl["change"] == "same"

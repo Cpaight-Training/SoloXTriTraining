@@ -146,6 +146,20 @@ looks things up.
   prefilled; every keystroke is saved as a server-side draft, so a locked
   phone between sets loses nothing, and Finish writes one log entry and
   shows next session's weights.
+- **Every session has its workout.** `tip/workouts.py` turns each planned
+  session into steps with the athlete's numbers: watts from the FTP in
+  force that day, bike and run heart rates, swim metres sized from their own
+  recent swims (metres per minute, rest included) in a 25 m pool. Sessions
+  are sized to that week's planned minutes, and deload and taper weeks trim
+  the hard parts. Plain code, not the model, so a day always shows the same
+  workout. Today shows today and tomorrow; the calendar shows any day.
+- **Sunday week review.** At the set time on Sunday (19:00 by default) the
+  app syncs, builds the week's numbers (sessions done and missed, hours by
+  sport, lift progress with stalled lifts flagged, readiness days, weight
+  trend, next week's key sessions), adds a few sentences from the coach
+  (Haiku, about a cent), keeps it in `data/recaps.json`, and sends a short
+  notification. Tapping it opens Today, where the full review shows through
+  Wednesday.
 - **Missing heart rate is reported.** A workout that arrives without heart
   rate triggers a notification saying whether it was filled from the watch
   log or left out of the training load.

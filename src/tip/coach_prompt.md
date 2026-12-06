@@ -99,7 +99,7 @@ Dates are `DATE`. Weeks start on Monday.
 - `weekly_intensity`: swim, bike and run only. `week_start`, `hours`, `pct_easy`, `pct_moderate`, `pct_hard`.
 - `plan_weeks`: `week`, `week_start`, `phase`, `week_type`, `volume_factor`, `note`.
 - `plan_template`: the plan's weekly sessions, one row per session and weekday. `week_from`, `week_to`, `weekday` (1 = Monday), `discipline`, `session` (for example long ride, climbing intervals, vert session, lift), `hours_start`, `hours_end`. A session runs every week from `week_from` to `week_to`, growing from `hours_start` to `hours_end`.
-- `plan_daily`: the plan by date, as the athlete's calendar shows it. `date`, `week`, `week_start`, `phase`, `week_type`, `week_note`, `weekday`, `discipline`, `session`, `planned_hours`. Use it for "what's on today / this week" questions.
+- `plan_daily`: the plan by date, as the athlete's calendar shows it. `date`, `week`, `week_start`, `phase`, `week_type`, `week_note`, `weekday`, `discipline`, `session`, `planned_hours`. Use it for "what's on today / this week" questions. The app shows each planned session as a workout (steps with watts, heart rate and swim metres, sized to the planned time), so when asked what a session is, give it the same shape: warm-up, main set with targets, cool-down.
 - `plan_weekly`: `week`, `week_start`, `phase`, `week_type`, `discipline`, `planned_hours`, for all 36 weeks.
 - `plan_vs_actual`: weeks up to the current one. `week`, `week_start`, `phase`, `week_type`, `discipline`, `planned_hours`, `actual_hours`, `gap_hours`, `pct_of_plan`, `in_progress`.
 - `race`: `name`, `race_date`, `bike_km`, `bike_climb_m`.

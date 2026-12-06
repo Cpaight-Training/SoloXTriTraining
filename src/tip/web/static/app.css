@@ -364,3 +364,28 @@ body.coach-view main { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inse
 .wk-done h2 { font-size: 18px; margin: 0 0 6px; }
 .wk-done .next { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
 .wk-done .next b { font-variant-numeric: tabular-nums; }
+
+/* Workout steps under a planned session */
+.sessions li.has-workout { display: block; }
+.sessions details > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.sessions details > summary::-webkit-details-marker { display: none; }
+.sessions details > summary::after { content: "›"; display: inline-block; color: var(--muted); font-size: 18px; line-height: 1; transition: transform .15s; }
+.sessions details[open] > summary::after { transform: rotate(90deg); }
+.steps { margin: 8px 0 4px 18px; padding: 0 0 0 14px; font-size: 14px; line-height: 1.45; display: grid; gap: 4px; }
+.step-note { margin: 6px 0 0 18px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.plan-today h3.tomorrow { margin: 16px 0 8px; font-size: 15px; color: var(--muted); font-weight: 600; }
+
+/* Week review */
+.recap h2 { font-size: 15px; margin: 0 0 6px; }
+.recap .recap-lead { margin: 0 0 8px; font-size: 15px; }
+.recap .recap-coach { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
+.recap details > summary { cursor: pointer; color: var(--accent, #0e4d64); font-weight: 600; font-size: 14px; }
+.recap-detail h3 { margin: 14px 0 6px; font-size: 14px; color: var(--muted); font-weight: 600; }
+.recap-detail ul { margin: 0; padding-left: 18px; font-size: 14px; display: grid; gap: 3px; }
+.recap-detail p { font-size: 14px; margin: 8px 0 0; }
+.recap-hours { border-collapse: collapse; font-size: 14px; }
+.recap-hours td { padding: 2px 14px 2px 0; font-variant-numeric: tabular-nums; }
+.recap-lifts { list-style: none; padding-left: 0 !important; }
+.recap-lifts small { color: var(--amber, #b7791f); }
+.chg.up { color: var(--green); }
+.chg.down { color: var(--red, #c53030); }

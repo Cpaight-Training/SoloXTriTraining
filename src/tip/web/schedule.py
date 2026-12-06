@@ -16,7 +16,7 @@ import os
 import threading
 from datetime import date, datetime, timedelta
 
-from tip import config, lifts
+from tip import config, lifts, workouts
 from tip.db import connect_read_only
 
 MAX_DAYS = 62
@@ -70,6 +70,21 @@ def project_lift_days(today: date, end: date, logs: list[dict] | None = None) ->
     return out
 
 
+def swim_rate(today: date) -> float | None:
+    """Metres per minute of session time over the last 90 days of swims,
+    rest included, so a planned 45 minutes becomes a distance that fits."""
+    rows = _query(
+        "select sum(distance_km) as km, sum(duration_min) as mins from activity_load "
+        "where discipline = 'swim' and distance_km > 0 and date between ? and ?",
+        [today - timedelta(days=90), today],
+    )
+    km, mins = (rows[0].get("km"), rows[0].get("mins")) if rows else (None, None)
+    if not km or not mins or float(mins) < 60:
+        return None
+    rate = float(km) * 1000 / float(mins)
+    return rate if 20 <= rate <= 70 else None
+
+
 def calendar(start: date, end: date, today: date | None = None) -> dict:
     """Every day from start to end: planned sessions, recorded activities,
     and the lift day (logged, or projected for days still to come)."""
@@ -111,14 +126,21 @@ def calendar(start: date, end: date, today: date | None = None) -> dict:
         by_date[d.isoformat()] = item
         d += timedelta(days=1)
 
+    m_per_min = swim_rate(today)
     for p in planned:
         item = by_date[_iso(p["date"])]
         item.update(week=p["week"], phase=p["phase"], week_type=p["week_type"], week_note=p["week_note"])
         if item["is_race"]:
             continue  # the race replaces race day's sessions
-        item["planned"].append(
-            {"discipline": p["discipline"], "session": p["session"], "hours": float(p["planned_hours"])}
-        )
+        hours = float(p["planned_hours"])
+        on = p["date"] if isinstance(p["date"], date) else date.fromisoformat(str(p["date"]))
+        item["planned"].append({
+            "discipline": p["discipline"], "session": p["session"], "hours": hours,
+            "workout": workouts.describe(
+                p["discipline"], p["session"], hours, week_type=p["week_type"], phase=p["phase"],
+                week=p["week"], ftp=workouts.ftp_on(on), swim_m_per_min=m_per_min,
+            ),
+        })
     for a in done:
         by_date[_iso(a["date"])]["done"].append({
             "discipline": a["discipline"],
@@ -138,6 +160,19 @@ def calendar(start: date, end: date, today: date | None = None) -> dict:
         item = by_date.get(d.isoformat())
         if item is not None:
             item["lift_day"] = name
+    for item in days:
+        spec = lifts.split_day(item["lift_day"])
+        if spec is None:
+            continue
+        names = [e["name"] for e in spec["exercises"]]
+        for p in item["planned"]:
+            if p["discipline"] == "strength":
+                p["workout"] = {
+                    "summary": f"{spec['name']} · {len(names)} exercises",
+                    "steps": names,
+                    "notes": ["Open it for the sets and today's weights. Rep ranges stay put; "
+                              "weights go up when you hit the top of the range."],
+                }
 
     return {
         "today": today.isoformat(),
