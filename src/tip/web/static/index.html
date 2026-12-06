@@ -11,8 +11,8 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href="/static/app.css?v=3">
+<script src="/static/app.js?v=3" defer></script>
 </head>
 <body>
 <header class="top">
@@ -22,11 +22,12 @@
   </div>
   <div class="top-actions">
     <button class="ghost" id="goals-toggle" type="button" aria-expanded="false" aria-controls="goals">Goals</button>
-    <button class="ghost" id="new-chat" type="button" title="Start a new conversation">New chat</button>
+    <button class="ghost" id="new-chat" type="button" title="Start a new conversation" hidden>New chat</button>
   </div>
 </header>
 
 <main id="scroll">
+<section class="view" id="view-today" aria-label="Today">
   <form class="card goals" id="goals" hidden>
     <h2>Goals and reminders</h2>
     <div class="field-row">
@@ -83,12 +84,37 @@
     <ul class="notes" id="notes-list"></ul>
   </form>
 
+  <section class="card plan-today" id="plan-today" hidden></section>
+
   <section class="card today" id="today" aria-live="polite">
     <p class="muted">Loading today&hellip;</p>
   </section>
 
   <section class="card body" id="body-card" hidden></section>
+</section>
 
+<section class="view" id="view-calendar" aria-label="Calendar" hidden>
+  <div class="card cal">
+    <div class="cal-head">
+      <button type="button" class="ghost icon" id="cal-prev" aria-label="Previous month">&lsaquo;</button>
+      <h2 id="cal-title">&nbsp;</h2>
+      <button type="button" class="ghost icon" id="cal-next" aria-label="Next month">&rsaquo;</button>
+    </div>
+    <div class="cal-grid" id="cal-grid" role="grid"></div>
+    <div class="legend" aria-hidden="true">
+      <span><i class="dot swim"></i>Swim</span><span><i class="dot bike"></i>Bike</span>
+      <span><i class="dot run"></i>Run</span><span><i class="dot strength"></i>Lift</span>
+      <span><i class="dot basketball"></i>Hoops</span><span><i class="dot ring"></i>Planned</span>
+    </div>
+  </div>
+  <div class="card cal-day" id="cal-day" aria-live="polite"></div>
+</section>
+
+<section class="view" id="view-workout" aria-label="Workout" hidden>
+  <div id="workout"><p class="muted">Loading your workout&hellip;</p></div>
+</section>
+
+<section class="view" id="view-coach" aria-label="Coach" hidden>
   <section class="thread" id="thread" aria-live="polite"></section>
 
   <div class="chips" id="chips">
@@ -98,9 +124,29 @@
     <button type="button" class="chip">Will my taper leave me fresh?</button>
     <button type="button" class="chip">What should I eat today?</button>
   </div>
+</section>
 </main>
 
-<form class="composer" id="composer" autocomplete="off">
+<nav class="tabbar" aria-label="Sections">
+  <button type="button" data-tab="today" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+    <span>Today</span>
+  </button>
+  <button type="button" data-tab="calendar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <span>Calendar</span>
+  </button>
+  <button type="button" data-tab="workout">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/></svg>
+    <span>Workout</span>
+  </button>
+  <button type="button" data-tab="coach">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
+    <span>Coach</span>
+  </button>
+</nav>
+
+<form class="composer" id="composer" autocomplete="off" hidden>
   <textarea id="input" rows="1" maxlength="2000" placeholder="Ask your coach" aria-label="Ask your coach"></textarea>
   <button type="submit" id="send" aria-label="Send">
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 11.5 20 4l-7.5 17-2.2-7.3L3 11.5Z" fill="currentColor"/></svg>

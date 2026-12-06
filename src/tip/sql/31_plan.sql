@@ -7,6 +7,29 @@
 -- Planned hours for a session in a given week = its duration, interpolated
 -- linearly across the template's week range, times that week's volume
 -- factor (deload 0.6, taper 0.8 / 0.6 / 0.4).
+--
+-- Each template row is one session on one weekday (1 = Monday), so the plan
+-- can be shown as a calendar (plan_daily) as well as summed by week.
+
+create or replace view plan_daily as
+select
+    cast(w.week_start + cast(t.weekday - 1 as integer) as date) as date,
+    w.week,
+    w.week_start,
+    w.phase,
+    w.week_type,
+    w.note                                                     as week_note,
+    t.weekday,
+    t.discipline,
+    t.session,
+    round(
+        (t.hours_start + (t.hours_end - t.hours_start)
+            * case when t.week_to = t.week_from then 0
+                   else (w.week - t.week_from) * 1.0 / (t.week_to - t.week_from) end)
+        * w.volume_factor
+    , 2)                                                       as planned_hours
+from plan_weeks w
+join plan_template t on w.week between t.week_from and t.week_to;
 
 create or replace view plan_weekly as
 select

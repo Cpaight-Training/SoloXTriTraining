@@ -211,6 +211,7 @@ function renderBody(data) {
 }
 
 async function loadToday() {
+  loadPlanToday();
   try {
     const response = await api("/api/today");
     const data = await response.json();
@@ -601,6 +602,437 @@ async function testPush() {
   status.textContent = data.ok ? "Sent. It should arrive in a few seconds." : "Nothing was delivered. Try turning notifications off and on.";
 }
 
+// ---------- shared: dates and sessions ----------
+
+const DISCIPLINE_NAMES = { swim: "Swim", bike: "Bike", run: "Run", strength: "Lift", basketball: "Basketball" };
+const DISCIPLINE_ORDER = ["swim", "bike", "run", "strength", "basketball"];
+
+function isoDay(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function parseDay(iso) {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function addDays(d, n) {
+  const out = new Date(d);
+  out.setDate(out.getDate() + n);
+  return out;
+}
+
+function longDate(iso) {
+  return parseDay(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function duration(hours) {
+  const mins = Math.round(hours * 60);
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+function sessionLabel(p) {
+  return `${DISCIPLINE_NAMES[p.discipline] || p.discipline} · ${p.session}`;
+}
+
+// The sessions for one calendar day, planned and done, as a list. A planned
+// session gets a tick once Garmin (or the lift log) shows that discipline.
+function sessionList(day) {
+  const doneKinds = new Set(day.done.map((a) => a.discipline));
+  if (day.lifts.length) doneKinds.add("strength");
+  const list = el("ul", { class: "sessions" });
+  for (const p of day.planned) {
+    const done = doneKinds.has(p.discipline);
+    const label = p.discipline === "strength" && day.lift_day ? `Lift · ${day.lift_day}` : sessionLabel(p);
+    list.append(el("li", {},
+      el("i", { class: `dot ${p.discipline}${done ? "" : " planned"}` }),
+      el("span", { class: "what" }, label),
+      el("span", { class: "len" }, duration(p.hours)),
+      done ? el("span", { class: "tick", "aria-label": "done" }, "✓") : null));
+  }
+  for (const a of day.done) {
+    const bits = [`${a.minutes} min`];
+    if (a.distance_km) bits.push(a.discipline === "swim" ? `${Math.round(a.distance_km * 1000)} m` : `${a.distance_km.toFixed(1)} km`);
+    list.append(el("li", {},
+      el("i", { class: `dot ${a.discipline}` }),
+      el("span", { class: "what" }, a.name || DISCIPLINE_NAMES[a.discipline] || a.discipline,
+        el("small", {}, `Done · ${bits.join(" · ")}`)),
+      a.load !== null && a.load !== undefined ? el("span", { class: "len" }, `load ${Math.round(a.load)}`) : null));
+  }
+  if (!day.planned.length && !day.done.length && !day.is_race) {
+    list.append(el("li", { class: "muted" }, "Rest day"));
+  }
+  return list;
+}
+
+// ---------- tabs ----------
+
+const VIEWS = ["today", "calendar", "workout", "coach"];
+let currentView = "today";
+
+function showView(name, { push = true } = {}) {
+  if (!VIEWS.includes(name)) name = "today";
+  currentView = name;
+  for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
+  for (const b of document.querySelectorAll(".tabbar button")) {
+    if (b.dataset.tab === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+  $("composer").hidden = name !== "coach";
+  $("new-chat").hidden = name !== "coach";
+  $("goals-toggle").hidden = name !== "today";
+  document.body.classList.toggle("coach-view", name === "coach");
+  if (push && location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  window.scrollTo({ top: 0 });
+  if (name === "today") loadToday();
+  if (name === "calendar") loadCalendar();
+  if (name === "workout") loadWorkout();
+  if (name === "coach") $("input").focus({ preventScroll: true });
+}
+
+// ---------- today's plan (top of the Today tab) ----------
+
+async function loadPlanToday() {
+  const card = $("plan-today");
+  const today = isoDay(new Date());
+  try {
+    const response = await api(`/api/calendar?start=${today}&end=${today}`);
+    if (!response.ok) { card.hidden = true; return; }
+    const day = (await response.json()).days[0];
+    card.replaceChildren(el("h2", {}, day.is_race ? "Race day" : "Today's plan"), sessionList(day));
+    if (day.lift_day && !day.lifts.length) {
+      const start = el("button", { type: "button", class: "primary" }, `Start ${day.lift_day}`);
+      start.addEventListener("click", () => openWorkout(today, day.lift_day));
+      card.append(el("div", { class: "goal-actions" }, start));
+    }
+    card.hidden = false;
+  } catch {
+    card.hidden = true;
+  }
+}
+
+// ---------- calendar ----------
+
+let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+let calSelected = isoDay(new Date());
+let calDays = {};
+
+function dayDots(day, todayIso) {
+  const done = new Set(day.done.map((a) => a.discipline));
+  if (day.lifts.length) done.add("strength");
+  const planned = new Set(day.planned.map((p) => p.discipline));
+  const row = el("span", { class: "dots-row" });
+  for (const kind of DISCIPLINE_ORDER) {
+    if (done.has(kind)) row.append(el("i", { class: `dot ${kind}` }));
+    else if (planned.has(kind)) row.append(el("i", { class: `dot planned ${kind}${day.date < todayIso ? " missed" : ""}` }));
+  }
+  return row;
+}
+
+function renderCalendar(data) {
+  const grid = $("cal-grid");
+  grid.replaceChildren(...["M", "T", "W", "T", "F", "S", "S"].map((d) => el("div", { class: "dow" }, d)));
+  calDays = {};
+  for (const day of data.days) {
+    calDays[day.date] = day;
+    const d = parseDay(day.date);
+    const classes = ["cal-cell"];
+    if (d.getMonth() !== calMonth.getMonth()) classes.push("out");
+    if (day.week_type === "deload") classes.push("deload");
+    if (day.date === data.today) classes.push("today");
+    if (day.date === calSelected) classes.push("selected");
+    const cell = el("button", { type: "button", class: classes.join(" "), "aria-label": longDate(day.date) },
+      el("span", {}, String(d.getDate())),
+      day.is_race ? el("span", { class: "race" }, "RACE") : dayDots(day, data.today));
+    cell.addEventListener("click", () => {
+      calSelected = day.date;
+      for (const c of grid.querySelectorAll(".cal-cell.selected")) c.classList.remove("selected");
+      cell.classList.add("selected");
+      renderCalDay(day, data.today);
+    });
+    grid.append(cell);
+  }
+  $("cal-title").textContent = calMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  renderCalDay(calDays[calSelected] || data.days.find((x) => x.date === data.today) || data.days[0], data.today);
+}
+
+function renderCalDay(day, todayIso) {
+  const box = $("cal-day");
+  if (!day) { box.replaceChildren(); return; }
+  const week = day.week ? [`Plan week ${day.week}`, day.phase, day.week_type !== "build" ? day.week_type : null, day.week_note]
+    .filter(Boolean).join(" · ") : "";
+  box.replaceChildren(el("h2", {}, day.is_race ? `${longDate(day.date)} · Race day` : longDate(day.date)),
+    el("p", { class: "week-line" }, week || " "), sessionList(day));
+  for (const entry of day.lifts) {
+    box.append(el("p", { class: "lift-log" }, el("strong", {}, entry.day ? `${entry.day}: ` : "Lifts: "), entry.summary));
+  }
+  if (day.lift_day && !day.lifts.length) {
+    const label = day.date > todayIso ? `Preview ${day.lift_day}` : `Open ${day.lift_day}`;
+    const open = el("button", { type: "button", class: day.date > todayIso ? "ghost" : "primary" }, label);
+    open.addEventListener("click", () => openWorkout(day.date, day.lift_day));
+    box.append(el("div", { class: "goal-actions" }, open));
+  }
+}
+
+async function loadCalendar() {
+  // Whole weeks, Monday first, covering the month.
+  const first = addDays(calMonth, -((calMonth.getDay() + 6) % 7));
+  const lastOfMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 0);
+  const last = addDays(lastOfMonth, (7 - lastOfMonth.getDay()) % 7);
+  try {
+    const response = await api(`/api/calendar?start=${isoDay(first)}&end=${isoDay(last)}`);
+    const data = await response.json();
+    if (!response.ok) { $("cal-day").replaceChildren(el("p", { class: "muted" }, data.detail || "Couldn't load the calendar.")); return; }
+    renderCalendar(data);
+  } catch (err) {
+    if (err.message !== "signed out") $("cal-day").replaceChildren(el("p", { class: "muted" }, "Couldn't reach the server."));
+  }
+}
+
+function moveMonth(step) {
+  calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + step, 1);
+  const today = new Date();
+  calSelected = calMonth.getMonth() === today.getMonth() && calMonth.getFullYear() === today.getFullYear()
+    ? isoDay(today) : isoDay(calMonth);
+  loadCalendar();
+}
+
+// ---------- workout ----------
+
+// One split day, filled in set by set. Every change is saved as a draft on
+// the server, so locking the phone between sets loses nothing; Finish logs
+// it and shows next session's targets.
+let wk = null;            // the server's workout payload
+let wkState = null;       // {name: {done, sets: [{weight_lb, reps}]}}
+let wkWant = { date: null, day: null };
+let wkSaveTimer = null;
+
+function openWorkout(dateIso, day) {
+  wkWant = { date: dateIso, day };
+  showView("workout");
+}
+
+function targetSets(ex) {
+  const n = ex.next;
+  if (!n) return [{ tag: "Set 1", weight: "", reps: "" }];
+  const rows = [{ tag: "Top", weight: n.top_set.weight_lb, reps: n.top_set.reps }];
+  if (n.backoff_set) rows.push({ tag: "Back-off", weight: n.backoff_set.weight_lb, reps: n.backoff_set.reps });
+  return rows;
+}
+
+function initialState(data) {
+  const state = {};
+  const draft = data.draft ? Object.fromEntries(data.draft.exercises.map((e) => [e.name, e])) : {};
+  for (const ex of data.exercises) {
+    if (ex.untracked) { state[ex.name] = { done: Boolean(draft[ex.name] && draft[ex.name].done), sets: [] }; continue; }
+    if (draft[ex.name] && draft[ex.name].sets.length) {
+      state[ex.name] = { done: false, sets: draft[ex.name].sets.map((s) => ({ weight_lb: s.weight_lb ?? "", reps: s.reps ?? "" })) };
+    } else {
+      // Start with the target weights filled in; only the reps are left to type.
+      state[ex.name] = { done: false, sets: targetSets(ex).map((t) => ({ weight_lb: t.weight, reps: "" })) };
+    }
+  }
+  return state;
+}
+
+function hasTyped() {
+  return wkState && Object.values(wkState).some((e) => e.done || e.sets.some((s) => s.reps !== "" && s.reps !== null));
+}
+
+function draftBody() {
+  return {
+    date: wk.date,
+    day: wk.day,
+    exercises: Object.entries(wkState).map(([name, e]) => ({ name, done: e.done, sets: e.sets })),
+  };
+}
+
+function scheduleSave() {
+  if (!wk || !wk.can_log) return;
+  clearTimeout(wkSaveTimer);
+  const status = $("wk-status");
+  if (status) status.textContent = "Saving…";
+  wkSaveTimer = setTimeout(async () => {
+    try {
+      const response = await postJson("/api/workout/draft", draftBody());
+      if (status) status.textContent = response.ok ? "Saved" : "Not saved";
+    } catch {
+      if (status) status.textContent = "Offline";
+    }
+  }, 700);
+}
+
+function setRow(ex, state, i, rows) {
+  const s = state.sets[i];
+  const t = targetSets(ex)[i];
+  const tag = t ? t.tag : `Set ${i + 1}`;
+  const weight = el("input", { type: "text", inputmode: "decimal", placeholder: t && t.weight !== "" ? String(t.weight) : "lb",
+    "aria-label": `${ex.name} ${tag} weight in pounds`, value: s.weight_lb === "" || s.weight_lb === null ? "" : String(s.weight_lb) });
+  const reps = el("input", { type: "text", inputmode: "numeric", placeholder: t && t.reps ? String(t.reps) : "reps",
+    "aria-label": `${ex.name} ${tag} reps`, value: s.reps === "" || s.reps === null ? "" : String(s.reps) });
+  if (!wk.can_log) { weight.disabled = true; reps.disabled = true; }
+  const row = el("div", { class: "set-row" }, el("span", { class: "tag" }, tag), weight, el("span", { class: "x" }, "lb ×"), reps);
+  const mark = () => row.classList.toggle("complete", weight.value !== "" && reps.value !== "");
+  mark();
+  weight.addEventListener("input", () => { s.weight_lb = weight.value.trim(); mark(); scheduleSave(); });
+  reps.addEventListener("input", () => { s.reps = reps.value.trim(); mark(); scheduleSave(); });
+  if (i >= targetSets(ex).length && wk.can_log) {
+    const remove = el("button", { type: "button", class: "remove", "aria-label": `Remove ${tag}` }, "×");
+    remove.addEventListener("click", () => { state.sets.splice(i, 1); renderSetRows(ex, state, rows); scheduleSave(); });
+    row.append(remove);
+  } else {
+    row.append(el("span"));
+  }
+  return row;
+}
+
+function renderSetRows(ex, state, rows) {
+  rows.replaceChildren(...state.sets.map((_, i) => setRow(ex, state, i, rows)));
+}
+
+function exerciseCard(ex) {
+  const state = wkState[ex.name];
+  if (ex.untracked) {
+    const box = el("input", { type: "checkbox", "aria-label": `${ex.name} done` });
+    box.checked = state.done;
+    box.disabled = !wk.can_log;
+    box.addEventListener("change", () => { state.done = box.checked; scheduleSave(); });
+    return el("div", { class: "card ex untracked" },
+      el("div", { class: "grow" }, el("h3", {}, ex.name), ex.note ? el("p", { class: "why" }, ex.note) : null),
+      box);
+  }
+  const card = el("div", { class: "card ex" }, el("h3", {}, ex.name));
+  const last = (ex.last_sessions || []).slice(-1)[0];
+  if (last) card.append(el("p", { class: "last" }, `Last: ${last.sets.replace(/x/g, " × ")} (${fmtDate(last.date)})`));
+  if (ex.next) {
+    const n = ex.next;
+    let target = `Top ${n.top_set.weight_lb} × ${n.top_set.reps}`;
+    if (n.backoff_set) target += ` · Back-off ${n.backoff_set.weight_lb} × ${n.backoff_set.reps}`;
+    card.append(el("p", { class: "target" }, target), el("p", { class: "why" }, `${n.why}; ${n.top_set.effort}`));
+  } else {
+    card.append(el("p", { class: "why" }, "First time logging this one: pick a weight you can do 4–6 times. It sets the start."));
+  }
+  if (ex.note) card.append(el("p", { class: "why" }, ex.note));
+  const rows = el("div", { class: "set-rows" });
+  renderSetRows(ex, state, rows);
+  card.append(rows);
+  if (wk.can_log) {
+    const add = el("button", { type: "button", class: "ghost small add-set" }, "+ Add set");
+    add.addEventListener("click", () => {
+      const prev = state.sets[state.sets.length - 1];
+      state.sets.push({ weight_lb: prev ? prev.weight_lb : "", reps: "" });
+      renderSetRows(ex, state, rows);
+      scheduleSave();
+    });
+    card.append(add);
+  }
+  return card;
+}
+
+function renderWorkout() {
+  const box = $("workout");
+  const todayIso = wk.today;
+  const when = wk.date === todayIso ? `Today · ${longDate(wk.date)}` : longDate(wk.date);
+  const head = el("div", { class: "card wk-head" }, el("h2", {}, wk.day), el("p", { class: "when" },
+    when + (wk.scheduled_day && wk.scheduled_day !== wk.day ? ` · scheduled: ${wk.scheduled_day}` : "")));
+  const seg = el("div", { class: "seg", role: "group", "aria-label": "Split day" });
+  for (const name of wk.split_days) {
+    const b = el("button", { type: "button", "aria-pressed": String(name === wk.day) }, name);
+    b.addEventListener("click", () => {
+      if (name === wk.day) return;
+      if (hasTyped() && !window.confirm(`Switch to ${name}? What you typed for ${wk.day} will be lost.`)) return;
+      wkWant = { date: wk.date, day: name };
+      loadWorkout();
+    });
+    seg.append(b);
+  }
+  head.append(seg);
+  if (wk.deload_week) head.append(el("p", { class: "banner deload" }, "Deload week: one lighter top set, stop 3–4 reps short of failure, no back-off."));
+  if (!wk.can_log) head.append(el("p", { class: "banner info" }, `Preview. You can log this on ${longDate(wk.date)}.`));
+  for (const entry of wk.logged) {
+    const undo = el("button", { type: "button", class: "ghost small" }, "Undo");
+    const line = el("p", { class: "banner info" }, `Already logged${entry.day ? ` (${entry.day})` : ""}: ${entry.summary} `, undo);
+    undo.addEventListener("click", async () => {
+      if (!window.confirm("Remove this logged session?")) return;
+      const response = await postJson("/api/lifts/undo", { id: entry.id });
+      if (response.ok) loadWorkout();
+    });
+    head.append(line);
+  }
+
+  const parts = [head, ...wk.exercises.map(exerciseCard)];
+  if (wk.can_log) {
+    const finish = el("button", { type: "button", class: "primary" }, "Finish workout");
+    const status = el("span", { class: "hint", id: "wk-status", role: "status" }, wk.draft ? "Draft restored" : "");
+    finish.addEventListener("click", () => finishWorkout(finish));
+    parts.push(el("div", { class: "card wk-foot" }, status, finish));
+  }
+  box.replaceChildren(el("div", { class: "wk" }, ...parts));
+}
+
+async function finishWorkout(button) {
+  const done = Object.values(wkState).some((e) => e.sets.some((s) => s.weight_lb !== "" && s.reps !== "" && s.reps !== null));
+  if (!done) { window.alert("Enter the reps for at least one set first."); return; }
+  if (!window.confirm(`Log ${wk.day} for ${longDate(wk.date)}? Sets without reps are left out.`)) return;
+  button.disabled = true;
+  clearTimeout(wkSaveTimer);
+  try {
+    const response = await postJson("/api/workout/finish", draftBody());
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) { window.alert(data.detail || "Couldn't log the workout."); button.disabled = false; return; }
+    renderFinished(data);
+  } catch (err) {
+    button.disabled = false;
+    if (err.message !== "signed out") window.alert("Couldn't reach the server. Your sets are still saved here; try again.");
+  }
+}
+
+function renderFinished(data) {
+  const e = data.entry;
+  const undo = el("button", { type: "button", class: "ghost small" }, "Undo");
+  const back = el("button", { type: "button", class: "primary" }, "Done");
+  const next = el("ul", { class: "next" });
+  for (const ex of data.next.exercises) {
+    if (ex.untracked || !ex.next) continue;
+    let line = `${ex.next.top_set.weight_lb} × ${ex.next.top_set.reps}`;
+    if (ex.next.backoff_set) line += `, then ${ex.next.backoff_set.weight_lb} × ${ex.next.backoff_set.reps}`;
+    next.append(el("li", {}, `${ex.name}: `, el("b", {}, line)));
+  }
+  const when = data.next_date ? `Next ${e.day}: ${longDate(data.next_date)}` : `Next ${e.day}`;
+  const card = el("div", { class: "card wk-done" },
+    el("h2", {}, `Logged ${e.day} · ${longDate(e.date)}`),
+    el("p", { class: "reason" }, e.summary),
+    el("p", { class: "section-title" }, when),
+    next,
+    el("div", { class: "goal-actions" }, back, undo));
+  back.addEventListener("click", () => showView("today"));
+  undo.addEventListener("click", async () => {
+    undo.disabled = true;
+    const response = await postJson("/api/lifts/undo", { id: e.id });
+    if (response.ok) { wkWant = { date: e.date, day: e.day }; loadWorkout(); } else undo.disabled = false;
+  });
+  $("workout").replaceChildren(card);
+  window.scrollTo({ top: 0 });
+}
+
+async function loadWorkout() {
+  const params = new URLSearchParams();
+  if (wkWant.date) params.set("date", wkWant.date);
+  if (wkWant.day) params.set("day", wkWant.day);
+  try {
+    const response = await api(`/api/workout?${params}`);
+    const data = await response.json();
+    if (!response.ok) { $("workout").replaceChildren(el("div", { class: "card" }, el("p", { class: "muted" }, data.detail || "Couldn't load the workout."))); return; }
+    wk = data;
+    wkState = initialState(data);
+    wkWant = { date: data.date, day: data.day };
+    renderWorkout();
+  } catch (err) {
+    if (err.message !== "signed out") $("workout").replaceChildren(el("div", { class: "card" }, el("p", { class: "muted" }, "Couldn't reach the server.")));
+  }
+}
+
 function autoGrow() {
   const input = $("input");
   input.style.height = "auto";
@@ -608,8 +1040,18 @@ function autoGrow() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  loadToday();
-  setInterval(loadToday, 5 * 60 * 1000);
+  for (const b of document.querySelectorAll(".tabbar button")) {
+    b.addEventListener("click", () => {
+      // The Workout tab opens today's session; the calendar picks other days.
+      if (b.dataset.tab === "workout") wkWant = { date: null, day: null };
+      showView(b.dataset.tab);
+    });
+  }
+  $("cal-prev").addEventListener("click", () => moveMonth(-1));
+  $("cal-next").addEventListener("click", () => moveMonth(1));
+  showView(location.hash.slice(1) || "today", { push: false });
+  if (currentView !== "today") loadToday();  // the header's race countdown
+  setInterval(() => { if (currentView === "today") loadToday(); }, 5 * 60 * 1000);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
   $("goals-toggle").addEventListener("click", () => {
@@ -626,7 +1068,11 @@ document.addEventListener("DOMContentLoaded", () => {
   $("goals").addEventListener("submit", saveGoals);
   // An installed app is resumed, not reloaded: refresh when it comes back.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && !busy) loadToday();
+    if (document.visibilityState !== "visible" || busy) return;
+    if (currentView === "today") loadToday();
+    if (currentView === "calendar") loadCalendar();
+    // The workout screen keeps what's on it: reloading could drop a set
+    // typed in the last second before the draft saved.
   });
   $("push-enable").addEventListener("click", togglePush);
   $("push-test").addEventListener("click", testPush);

@@ -10,7 +10,10 @@
     GET  /api/notes        the coach's notes about the athlete
     POST /api/notes        save one (the athlete confirming a coach proposal)
     POST /api/notes/remove delete one
-    POST /api/lifts/undo   remove a lift entry the coach logged
+    POST /api/lifts/undo   remove a lift entry (logged in chat or on the workout screen)
+    GET  /api/calendar     the plan by day, what was done, and the lift days
+    GET  /api/workout      one split day's exercises, targets and draft
+    POST /api/workout/draft, /api/workout/discard, /api/workout/finish
     GET  /sw.js            the service worker that shows notifications
     GET  /api/health       liveness, for the host's health check (no data)
     GET  /login, /auth/callback, POST /logout    Google sign-in
@@ -31,7 +34,7 @@ from pathlib import Path
 
 import anthropic
 from authlib.integrations.starlette_client import OAuth, OAuthError
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -39,7 +42,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from tip import config, lifts, notes, refresh
 from tip import profile as profile_mod
-from tip.web import push, scheduler, today
+from tip.web import push, schedule, scheduler, today
 from tip.web.settings import Settings, load
 
 log = logging.getLogger("tip.web")
@@ -379,6 +382,66 @@ def create_app(settings: Settings | None = None, make_coach=None) -> FastAPI:
         if not isinstance(entry_id, str) or not lifts.undo(entry_id):
             raise HTTPException(status_code=404, detail="That entry is already gone.")
         return {"ok": True}
+
+    def _date_param(value: str | None, default: date) -> date:
+        if not value:
+            return default
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"{value!r} isn't a date.") from None
+
+    @app.get("/api/calendar")
+    async def api_calendar(start: str | None = None, end: str | None = None,
+                           _user: str = Depends(require_user)):
+        first = _date_param(start, date.today().replace(day=1))
+        last = _date_param(end, first + timedelta(days=41))
+        try:
+            return await asyncio.to_thread(schedule.calendar, first, last)
+        except schedule.ScheduleError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.get("/api/workout")
+    async def api_workout(date_: str | None = Query(None, alias="date"), day: str | None = None,
+                          _user: str = Depends(require_user)):
+        on = _date_param(date_, date.today())
+        try:
+            return await asyncio.to_thread(schedule.workout, on, day)
+        except (schedule.ScheduleError, lifts.LiftError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    async def _workout_body(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Expected JSON.") from None
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=422, detail="Expected the workout as an object.")
+        return body
+
+    @app.post("/api/workout/draft")
+    async def api_workout_draft(request: Request, _user: str = Depends(require_user),
+                                _=Depends(require_same_origin)):
+        body = await _workout_body(request)
+        try:
+            draft = await asyncio.to_thread(schedule.save_draft, body)
+        except schedule.ScheduleError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {"ok": True, "saved_at": draft["saved_at"]}
+
+    @app.post("/api/workout/discard")
+    async def api_workout_discard(_user: str = Depends(require_user), _=Depends(require_same_origin)):
+        await asyncio.to_thread(schedule.discard_draft)
+        return {"ok": True}
+
+    @app.post("/api/workout/finish")
+    async def api_workout_finish(request: Request, _user: str = Depends(require_user),
+                                 _=Depends(require_same_origin)):
+        body = await _workout_body(request)
+        try:
+            return await asyncio.to_thread(schedule.finish, body)
+        except (schedule.ScheduleError, lifts.LiftError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
 
     @app.post("/api/reset")
     async def api_reset(body: ResetIn, _user: str = Depends(require_user), _=Depends(require_same_origin)):

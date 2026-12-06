@@ -138,6 +138,14 @@ looks things up.
   10% lighter for 8-10, reps then weight (+5 lb upper, +10 lb lower), one set
   at 85% in deload weeks. Garmin's own set data was no use here: most sets
   arrive as exercise "UNKNOWN".
+- **Four tabs: Today, Calendar, Workout, Coach.** The calendar is the plan by
+  day (`plan_daily`: each template session has a weekday) next to what
+  Garmin recorded and the lift log. The split day on a future lift day is
+  projected by continuing the rotation, so a missed session shifts the rest.
+  The Workout tab fills in one split day set by set with the targets
+  prefilled; every keystroke is saved as a server-side draft, so a locked
+  phone between sets loses nothing, and Finish writes one log entry and
+  shows next session's weights.
 - **Missing heart rate is reported.** A workout that arrives without heart
   rate triggers a notification saying whether it was filled from the watch
   log or left out of the training load.

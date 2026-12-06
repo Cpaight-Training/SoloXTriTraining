@@ -514,3 +514,34 @@ def test_logged_lifts_reach_the_page_and_can_be_undone(warehouse, monkeypatch):
     assert client.post("/api/lifts/undo", json={"id": entry["id"]}, headers={"Origin": PUBLIC}).json() == {"ok": True}
     assert lifts.load() == []
     assert client.post("/api/lifts/undo", json={"id": entry["id"]}, headers={"Origin": PUBLIC}).status_code == 404
+
+
+def test_the_workout_screen_round_trip(warehouse, monkeypatch):
+    import json as _json
+    from datetime import date as _date, timedelta as _td
+
+    from tip import lifts
+    from tip.web import schedule
+
+    lifts.SPLIT_PATH.write_text(_json.dumps({"days": [
+        {"name": "Lower A", "exercises": [{"name": "SLDL", "region": "lower", "tracked": True}]},
+        {"name": "Upper A", "exercises": [{"name": "Incline Press", "region": "upper", "tracked": True}]},
+    ]}), encoding="utf-8")
+    monkeypatch.setattr(schedule, "_lift_dates", lambda start, end: [
+        start + _td(days=n) for n in range((end - start).days + 1)])
+    client = signed_in_client()
+    today = _date.today().isoformat()
+
+    w = client.get("/api/workout").json()
+    assert w["day"] == "Lower A" and w["can_log"] is True
+    body = {"date": today, "day": "Lower A", "exercises": [{"name": "SLDL", "sets": [{"weight_lb": 375, "reps": 5}]}]}
+    assert client.post("/api/workout/draft", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/workout/draft", json=body, headers={"Origin": PUBLIC}).json()["ok"] is True
+    assert client.get("/api/workout").json()["draft"]["exercises"][0]["sets"] == [{"weight_lb": 375.0, "reps": 5}]
+
+    done = client.post("/api/workout/finish", json=body, headers={"Origin": PUBLIC}).json()
+    assert done["entry"]["summary"] == "SLDL 375x5"
+    assert client.get("/api/workout").json()["logged"][0]["summary"] == "SLDL 375x5"
+    assert client.get("/api/workout", params={"day": "Nope"}).status_code == 422
+    assert client.get("/api/calendar", params={"start": today, "end": "2099-01-01"}).status_code == 422
+    assert client.get("/api/calendar", params={"start": today, "end": today}).status_code == 200

@@ -49,7 +49,8 @@ def athlete(tmp_path, monkeypatch):
         weeks.append(f"{n + 1},{ws},Base,{kind},1.0,")
     (seeds / "plan_weeks.csv").write_text("\n".join(weeks) + "\n", encoding="utf-8")
     (seeds / "plan_template.csv").write_text(
-        "week_from,week_to,discipline,session,hours_start,hours_end\n1,12,run,long run,2.5,2.5\n", encoding="utf-8")
+        "week_from,week_to,weekday,discipline,session,hours_start,hours_end\n1,12,1,run,long run,2.5,2.5\n",
+        encoding="utf-8")
     (seeds / "race.csv").write_text("name,race_date,bike_km,bike_climb_m\nTest,2026-03-07,90,1000\n", encoding="utf-8")
 
     day = FIRST

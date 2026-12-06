@@ -226,3 +226,141 @@ main {
 .notes li { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; font-size: 14px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .notes li span { flex: 1; overflow-wrap: anywhere; }
 .ghost.small { font-size: 12px; padding: 4px 8px; flex: none; }
+
+/* ----- tabs ----- */
+:root {
+  --tabbar-h: 58px;
+  --swim: #2b7bd6;
+  --bike: #1e8c4e;
+  --run: #e07a1f;
+  --strength: #7b4fd6;
+  --basketball: #c0392b;
+  --other: #7f8c93;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --swim: #5aa2f0;
+    --bike: #4cc27e;
+    --run: #f29b4b;
+    --strength: #a58af0;
+    --basketball: #ef6b5d;
+    --other: #93a3ab;
+  }
+}
+main { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 24px); }
+body.coach-view main { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 90px); }
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.view > .card { margin: 0; }
+.card.body { margin-top: 0; }
+.card.goals { margin-bottom: 0; }
+.thread { margin-top: 0; }
+
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 4;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.tabbar button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: none; border: 0; color: var(--muted); font-size: 11px; font-weight: 600;
+  min-height: 44px;
+}
+.tabbar svg {
+  width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.tabbar button[aria-current="page"] { color: var(--accent); }
+.composer { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: 10px; }
+
+/* ----- today's plan ----- */
+.plan-today h2 { font-size: 15px; margin: 0 0 8px; }
+.sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sessions li { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.sessions .what { flex: 1; min-width: 0; }
+.sessions .what small { display: block; color: var(--muted); font-size: 13px; }
+.sessions .len { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sessions .tick { color: var(--green); font-weight: 700; }
+.plan-today .goal-actions, .cal-day .goal-actions { margin-top: 10px; }
+
+/* ----- discipline dots ----- */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--other); flex: none; }
+.dot.swim { background: var(--swim); }
+.dot.bike { background: var(--bike); }
+.dot.run { background: var(--run); }
+.dot.strength { background: var(--strength); }
+.dot.basketball { background: var(--basketball); }
+.dot.ring, .dot.planned { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.dot.planned.swim { color: var(--swim); }
+.dot.planned.bike { color: var(--bike); }
+.dot.planned.run { color: var(--run); }
+.dot.planned.strength { color: var(--strength); }
+.dot.planned.basketball { color: var(--basketball); }
+.dot.ring { color: var(--muted); }
+.dot.missed { opacity: 0.35; }
+.sessions .dot { width: 10px; height: 10px; }
+
+/* ----- calendar ----- */
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal-head h2 { font-size: 17px; margin: 0; }
+.ghost.icon { width: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1; display: grid; place-items: center; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-grid .dow { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 0 4px; }
+.cal-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  min-height: 52px; padding: 5px 2px 4px; border: 1px solid transparent; border-radius: 9px;
+  background: var(--bg); font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.cal-cell.out { opacity: 0.4; }
+.cal-cell.deload { background: var(--green-bg); }
+.cal-cell.today { border-color: var(--accent); font-weight: 700; }
+.cal-cell.selected { background: var(--accent); color: var(--accent-text); }
+.cal-cell.selected .dot.planned { color: var(--accent-text); }
+.cal-cell .dots-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 34px; }
+.cal-cell .dots-row .dot { width: 6px; height: 6px; }
+.cal-cell .race { font-size: 10px; font-weight: 700; color: var(--red); }
+.cal-cell.selected .race { color: var(--accent-text); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cal-day h2 { font-size: 16px; margin: 0; }
+.cal-day .week-line { margin: 2px 0 10px; font-size: 13px; color: var(--muted); }
+.cal-day .lift-log { margin: 8px 0 0; font-size: 14px; }
+
+/* ----- workout ----- */
+.wk { display: grid; gap: 12px; }
+.wk-head h2 { font-size: 20px; margin: 0; }
+.wk-head .when { margin: 2px 0 10px; color: var(--muted); font-size: 14px; }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--bg); padding: 3px; border-radius: 12px; }
+.seg button { border: 0; background: none; border-radius: 9px; padding: 7px 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
+.banner { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; font-size: 14px; font-weight: 600; }
+.banner.deload { background: var(--green-bg); color: var(--green); }
+.banner.info { background: var(--bg); color: var(--muted); font-weight: 500; }
+.ex h3 { font-size: 16px; margin: 0; }
+.ex .last, .ex .target, .ex .why { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+.ex .target { color: var(--text); font-weight: 600; }
+.ex.untracked { display: flex; align-items: center; gap: 12px; }
+.ex.untracked .grow { flex: 1; min-width: 0; }
+.ex.untracked input { width: 24px; height: 24px; accent-color: var(--accent); }
+.set-rows { display: grid; gap: 8px; margin-top: 10px; }
+.set-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto minmax(0, 1fr) 32px; align-items: center; gap: 6px; }
+.set-row .tag { font-size: 12px; font-weight: 600; color: var(--muted); }
+.set-row input {
+  font: inherit; font-size: 18px; /* over 16px stops iOS zooming in */
+  font-variant-numeric: tabular-nums; text-align: center;
+  color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 9px 4px; min-width: 0; width: 100%;
+}
+.set-row input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.set-row .x { font-size: 13px; color: var(--muted); }
+.set-row.complete input { border-color: var(--green); }
+.set-row .remove { width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; }
+.add-set { margin-top: 8px; }
+.wk-foot { position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px); display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.wk-foot .primary { flex: 1; padding: 12px 18px; font-size: 16px; }
+.wk-foot .hint { min-width: 64px; }
+.wk-done h2 { font-size: 18px; margin: 0 0 6px; }
+.wk-done .next { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.wk-done .next b { font-variant-numeric: tabular-nums; }

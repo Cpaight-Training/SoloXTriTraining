@@ -86,8 +86,8 @@ def small_plan(warehouse, tmp_path):
         encoding="utf-8",
     )
     (seeds_dir / "plan_template.csv").write_text(
-        "week_from,week_to,discipline,session,hours_start,hours_end\n"
-        "1,3,run,long run,1.0,2.0\n",
+        "week_from,week_to,weekday,discipline,session,hours_start,hours_end\n"
+        "1,3,7,run,long run,1.0,2.0\n",
         encoding="utf-8",
     )
     (seeds_dir / "race.csv").write_text(
