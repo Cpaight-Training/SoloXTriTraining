@@ -26,6 +26,7 @@ BIKE_Z2_HR = (123, 143)
 RUN_EASY_MAX_HR = 140
 RUN_RACE_HR = (150, 158)
 RUN_HILL_HR = (160, 170)
+LONG_RUN_MAX_MIN = 105
 POOL_M = 25
 DEFAULT_SWIM_M_PER_MIN = 39.0   # session metres per minute, rest included
 DEFAULT_SWIM_PACE_S = 114       # moving seconds per 100 m
@@ -235,13 +236,32 @@ def _run(session: str, minutes: float, week_type: str | None, phase: str | None)
         summary = f"off the bike · race effort {RUN_RACE_HR[0]}-{RUN_RACE_HR[1]}"
         notes.append("The point is legs that turn over after riding, not speed.")
     elif "long" in s:
-        steps = [f"{_mins(minutes)} easy: heart rate under {RUN_EASY_MAX_HR}. Walk for a minute if it drifts over"]
-        if phase == "Build" and minutes >= 100 and not _easy_week(week_type):
-            steps = [f"{_mins(minutes - 15)} easy: heart rate under {RUN_EASY_MAX_HR}",
-                     f"Last 15 min steady: heart rate {RUN_RACE_HR[0]}-{RUN_RACE_HR[1]}"]
-            summary = f"{_mins(minutes)}, easy then a steady finish"
+        # Capped at 1 h 45: the quality comes from race-effort sets inside
+        # the run, floating back to Zone 2 between them, not from more time.
+        minutes = min(minutes, LONG_RUN_MAX_MIN)
+        race = f"race effort, heart rate {RUN_RACE_HR[0]}-{RUN_RACE_HR[1]}"
+        z2 = f"Zone 2, under {RUN_EASY_MAX_HR}"
+        if week_type == "taper":
+            work, rest, cap = 8, 4, 2
+        elif phase == "Build" or week_type == "peak":
+            work, rest, cap = 12, 5, 3
+        elif phase == "Base II":
+            work, rest, cap = 6, 4, 5
         else:
-            summary = f"{_mins(minutes)} easy, under {RUN_EASY_MAX_HR}"
+            work, rest, cap = 3, 4, 6
+        if week_type in ("deload", "recovery"):
+            cap = 2
+        warm, cool = 20, 10
+        reps = max(2, min(cap, int((minutes - warm - cool + rest) // (work + rest))))
+        set_block = reps * work + (reps - 1) * rest
+        steps = [
+            f"Warm-up {warm} min at {z2}",
+            f"{reps} x {work} min at {race}, {rest} min back at Zone 2 between",
+            f"{_mins(max(cool, minutes - warm - set_block))} at {z2} to finish",
+        ]
+        summary = f"{_mins(minutes)} · {reps} x {work} min at race effort"
+        notes.append("Race effort is the pace you'd hold on race day, not faster. "
+                     "Ease back to Zone 2 fully between sets.")
         if minutes >= 75:
             notes.append("After the first 45 min, take 30-60 g of carbs an hour.")
     else:  # easy run
