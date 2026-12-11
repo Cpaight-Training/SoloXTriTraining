@@ -182,7 +182,7 @@ def test_the_week_review_counts_sessions_and_previews_next_week(monkeypatch):
     sldl = next(x for x in r["lifts"] if x["name"] == "SLDL")
     assert sldl["change"] == "up" and sldl["top"] == "375 x 5"
     assert r["next"]["week"] == 19 and r["next"]["week_type"] == "deload"
-    assert r["next"]["key"] == ["Sun: Run long run (1 h 30 min easy, under 140)"]
+    assert r["next"]["key"] == ["Sun: Run long run (1 h 30 min · 2 x 3 min at race effort)"]
     assert r["push"] == "3 of 5 sessions, 3.3 of 4.9 h. Missed 2 lifts. 1 lift up. Next: deload week, 4.9 h."
     assert len(r["push"]) <= recap.PUSH_MAX_CHARS
 
