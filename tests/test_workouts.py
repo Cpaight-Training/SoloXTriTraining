@@ -60,3 +60,28 @@ def test_runs_are_by_heart_rate():
 def test_the_ftp_in_force_on_a_date():
     assert workouts.ftp_on(date(2026, 12, 4)) is None
     assert workouts.ftp_on(date(2026, 12, 5)) == 211
+
+
+def _swim_metres(steps):
+    """Add up a swim's steps: 'N x M m' sets count once (the '= T m' is a
+    restatement), lone 'X m' pieces count as they are."""
+    import re
+    total = 0
+    for step in steps:
+        sets = re.findall(r"(\d+) x (\d+) m", step)
+        if sets:
+            total += sum(int(n) * int(m) for n, m in sets)
+        else:
+            total += sum(int(x.replace(",", "")) for x in re.findall(r"(\d[\d,]*) m\b", step)[:1])
+    return total
+
+
+def test_every_swims_steps_add_up_to_its_total():
+    for session in ("technique", "technique and drills", "short repeats", "continuous sets",
+                    "distance day", "easy swim"):
+        for hours in (0.4, 0.5, 0.6, 0.65, 0.75, 0.8, 0.9, 1.0, 1.1):
+            for rate in (33, 39, 45):
+                for phase, week_type in (("Base I", "build"), ("Build", "build"), ("Build", "deload")):
+                    w = describe("swim", session, hours, phase=phase, week_type=week_type, swim_m_per_min=rate)
+                    stated = int(w["summary"].split(" m")[0].replace(",", ""))
+                    assert _swim_metres(w["steps"]) == stated, (session, hours, rate, phase, w)

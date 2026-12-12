@@ -91,15 +91,18 @@ def _swim(session: str, minutes: float, week_type: str | None, phase: str | None
     s = session.lower()
     steps, summary, notes = [], "", [paces]
 
+    # Every branch sizes its sets to the target, then whatever rounding left
+    # over goes into the cool-down, so the steps always add up to the total.
     if "technique" in s:
         drills = 6 if total < 1300 else 8
         wu, cd = 300, 100
-        main = max(100, total - wu - cd - drills * 50)
-        reps = max(1, main // 100)
+        reps = max(2, (total - wu - cd - drills * 50) // 100)
+        cd = max(cd, total - wu - drills * 50 - reps * 100)
+        total = wu + drills * 50 + reps * 100 + cd
         steps = [
             f"Warm-up {wu} m: 200 easy swim, 100 kick",
-            f"Drills {drills} x 50 m, 15 s rest: 25 drill, 25 swim. Rotate {', '.join(DRILLS)}",
-            f"Main {reps} x 100 m steady, 15 s rest: long strokes, breathe every 3"
+            f"Drills {drills} x 50 m = {drills * 50:,} m, 15 s rest: 25 drill, 25 swim. Rotate {', '.join(DRILLS)}",
+            f"Main {reps} x 100 m = {reps * 100:,} m steady, 15 s rest: long strokes, breathe every 3"
             + ("; lift your eyes to sight every 6 strokes" if phase != "Base I" else ""),
             f"Cool-down {cd} m easy",
         ]
@@ -107,11 +110,13 @@ def _swim(session: str, minutes: float, week_type: str | None, phase: str | None
     elif "short repeats" in s:
         wu, cd, tail = 300, 100, 400
         fifties = max(4, (total - wu - cd - tail) // 50)
+        cd = max(cd, total - wu - tail - fifties * 50)
+        total = wu + fifties * 50 + tail + cd
         hard = "steady" if _easy_week(week_type) else f"strong (about {_pace((pace_s - 8) / 2)} each)"
         steps = [
             f"Warm-up {wu} m: 200 easy, 100 kick",
-            f"Main {fifties} x 50 m {hard}, 20 s rest",
-            f"Then 4 x 100 m easy-steady, 15 s rest",
+            f"Main {fifties} x 50 m = {fifties * 50:,} m {hard}, 20 s rest",
+            f"Then 4 x 100 m = {tail} m easy-steady, 15 s rest",
             f"Cool-down {cd} m easy",
         ]
         summary = f"{total:,} m · {fifties} x 50 {'steady' if _easy_week(week_type) else 'strong'}"
@@ -119,9 +124,11 @@ def _swim(session: str, minutes: float, week_type: str | None, phase: str | None
         wu, cd = 300, 200
         rep = 400 if phase == "Build" and not _easy_week(week_type) else 300
         reps = max(2, (total - wu - cd) // rep)
+        cd = max(cd, total - wu - reps * rep)
+        total = wu + reps * rep + cd
         steps = [
             f"Warm-up {wu} m easy",
-            f"Main {reps} x {rep} m steady (about {steady}/100 m), 30 s rest: even pace, no fading",
+            f"Main {reps} x {rep} m = {reps * rep:,} m steady (about {steady}/100 m), 30 s rest: even pace, no fading",
             f"Cool-down {cd} m easy",
         ]
         summary = f"{total:,} m · {reps} x {rep} steady"
@@ -129,10 +136,12 @@ def _swim(session: str, minutes: float, week_type: str | None, phase: str | None
         wu, cd = 200, 100
         main = total - wu - cd
         reps = 3 if main >= 900 else 2
-        each = max(100, int(main / reps // 100) * 100)
+        each = max(100, main // reps // 50 * 50)
+        cd = max(cd, total - wu - reps * each)
+        total = wu + reps * each + cd
         steps = [
             f"Warm-up {wu} m easy",
-            f"Main {reps} x {each} m steady (about {steady}/100 m), 30 s rest. "
+            f"Main {reps} x {each} m = {reps * each:,} m steady (about {steady}/100 m), 30 s rest. "
             "Sight every 6 to 8 strokes, like open water",
             f"Cool-down {cd} m easy",
         ]

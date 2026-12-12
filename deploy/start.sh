@@ -6,13 +6,17 @@ set -eu
 mkdir -p /data/.garminconnect
 
 # Two secrets are files, not variables. They arrive base64-encoded in
-# environment variables (set with `fly secrets`) and are written to the
-# volume on every start, so the secret is always the source of truth.
+# environment variables (set with `fly secrets`) and seed the volume only
+# when the file isn't there yet. After that the volume copy is the source of
+# truth: Garmin rotates its tokens as the app refreshes them, and the coach
+# notes change when the athlete saves one, so rewriting either from the
+# secret on every start would put back a dead login or old notes.
+# To replace one on purpose, delete the file on the volume and restart.
 # (tr strips any stray line endings a Windows shell may have added.)
-if [ -n "${GARMIN_TOKENS_B64:-}" ]; then
+if [ -n "${GARMIN_TOKENS_B64:-}" ] && [ ! -s /data/.garminconnect/garmin_tokens.json ]; then
   printf '%s' "$GARMIN_TOKENS_B64" | tr -d '\r\n ' | base64 -d > /data/.garminconnect/garmin_tokens.json
 fi
-if [ -n "${COACH_NOTES_B64:-}" ]; then
+if [ -n "${COACH_NOTES_B64:-}" ] && [ ! -s /data/coach_notes.md ]; then
   printf '%s' "$COACH_NOTES_B64" | tr -d '\r\n ' | base64 -d > /data/coach_notes.md
 fi
 
